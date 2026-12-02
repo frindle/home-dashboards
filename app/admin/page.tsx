@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { InputHTMLAttributes } from 'react';
 import type { AppConfig } from '@/lib/config';
+import NveDataThrough from '@/components/NveDataThrough';
 
 const TESLA_CLIENT_ID = 'b4a07679-8597-452d-a7c0-8a6a6b632c42';
 const TESLA_AUTH_BASE = 'https://auth.tesla.com/oauth2/v3/authorize';
@@ -389,6 +390,7 @@ export default function AdminPage() {
           </div>
         </div>
         <div className="admin-section-body">
+          <NveDataThrough />
           <a href="/energy-upload" className="btn-secondary">
             <span className="icon" style={{ fontSize: 16 }}>upload_file</span>
             Import NV Energy CSVs
