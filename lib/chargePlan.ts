@@ -371,10 +371,11 @@ export interface NightPlan {
   raiseLimitTo: number | null;
   shortfallPct: number;       // what can't be put in at maxAmps (tonight + the short night)
   shortfall: boolean;
-  // Penn 2026-12-02: on a day off, a need that would run under minAmps over the whole window is
-  // not charged that night (the limit can't take 8 A for the whole window; later nights carry the need).
+  // Penn 2026-12-02: a day-off night always charges, for the whole window at minAmps or more. It is
+  // held (offSkip) only when minAmps for the whole fixed 8 h would run past the limit; later nights
+  // carry the need.
   offSkip: boolean;
-  offSafety: OffSafety | null;   // set when the skip was due but a safety exception kept the charge
+  offSafety: OffSafety | null;   // set when a safety exception kept or changed an off-night charge
   peak?: PeakView | null;     // Rev 18: set when the demand-aware planner chose tonight's amps
 }
 
@@ -572,6 +573,8 @@ export function planTonight(p: TonightInputs): TonightResult {
     const margin = typeof p.margin === 'number' && p.margin >= 1 ? p.margin : 1;
     peakInput = { limitPct: limit, floorPct: floor, margin, kwhPerPct: p.kwhPerPct, nights, minAmps: p.minAmps, maxAmps: p.maxAmps };
     if (known(p.socPct)) plan = withPeak(plan, planNights({ ...peakInput, socPct: p.socPct }), nights[0], p.socPct, limit, p.kwhPerPct, p.minAmps, p.maxAmps);
+  } else if (!isWork && known(p.socPct) && limit !== null) {
+    plan = offNightWithoutPeak(plan, p.socPct, limit, p.kwhPerPct, p.minAmps, p.maxAmps);
   }
   return { day: p.day, isWork, window, nextWindow, conflict: window.conflict || nextWindow.conflict, plan, readings, peakInput };
 }
@@ -588,6 +591,26 @@ export function horizonNights(day: number, workDays: Set<number> | null): number
   return Math.max(3, Math.min(PEAK_HORIZON_MAX, end + 1));
 }
 
+// Day-off night with no peak forecast (Penn 2026-12-02): the same rule as the planner. If minAmps for
+// the whole fixed 8 h fits under the limit, charge at least that much, the target at that morning;
+// otherwise hold (offSkip) unless the night has a need of its own.
+export function offNightWithoutPeak(
+  plan: NightPlan, soc: number, limit: number, kwhPerPct: number, minAmps: number, maxAmps: number,
+): NightPlan {
+  const hours = plan.windowHours;
+  if (!(hours > 0)) return plan;
+  const bankPct = (minAmps * (CHARGE_VOLTS / 1000) * CHARGE_WINDOW_HOURS) / kwhPerPct;
+  if (soc + bankPct > limit + 1e-9) {
+    return plan.needPct > 1e-9 ? plan : { ...plan, offSkip: true };
+  }
+  const totalPct = Math.max(plan.totalPct, bankPct);
+  const amps = ampsForNeed(totalPct * kwhPerPct, hours, minAmps, maxAmps);
+  return {
+    ...plan, totalPct, bufferPct: Math.max(0, totalPct - plan.needPct), targetPct: soc + totalPct, kwh: totalPct * kwhPerPct, amps,
+    endPct: amps === null ? soc : Math.max(soc, Math.min(limit, soc + (amps * (CHARGE_VOLTS / 1000) * hours) / kwhPerPct)),
+  };
+}
+
 // Tonight's plan with the demand planner's amps. It never goes below what tonight's own need
 // takes; a night that needs no charge still holds the minimum on the schedule (a disabled
 // schedule would charge at once) and says no need to plug in. The target becomes the lowest
@@ -602,7 +625,10 @@ export function withPeak(
   const pick = c.amps[0];
   const charge = pick !== null || ownAmps !== null;
   const amps = Math.max(pick ?? 0, ownAmps ?? 0, minAmps);
-  const totalPct = Math.max(plan.needPct, c.requiredPct[0] - soc, 0);
+  // The target is the planner's chosen morning, so the whole night runs and banks what the later
+  // nights were planned to rely on (a partial charge would stop at the minimum and bank nothing).
+  const planned = pick !== null ? Math.min(limit, c.morningPct[0]) - soc : 0;
+  const totalPct = Math.max(plan.needPct, c.requiredPct[0] - soc, planned, 0);
   // The peak plan can ask for more than the plain need (the morning the next nights require).
   // A day off is held only when the limit can't take 8 A for the whole window (no own need, no charge picked).
   const offSkip = !plan.isWork && !charge;

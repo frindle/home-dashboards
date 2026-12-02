@@ -265,11 +265,10 @@ async function runOnce(now: number, arrived = false): Promise<RivianChargeStatus
       override: ov,
       peakCharge: planPeak ? planPeak.amps[0] !== null : null,
     });
-    // Day off (Penn 2026-12-02): a need under the minimum amps over the whole window is not
-    // charged ("if we can't charge at 8A the whole night then we don't charge on days off"), so
-    // the night is held whatever the forecast room. The plan's offSkip already holds the safety
-    // exceptions (under the floor, next night short); a plug-in call that says tonight IS needed
-    // (the car's real SoC, a trip override) also keeps the charge.
+    // Day off (Penn 2026-12-02): "nights before days off need to charge at 8a or more". Such a night
+    // always charges, so offSkip is only the held case: 8 A for the whole window would run past the
+    // limit, so the night is held whatever the forecast room. A plug-in call that says tonight IS
+    // needed (the car's real SoC, a trip override) keeps the charge.
     if (plan?.offSkip && slot !== null && built) {
       console.log(`[rivian-charge] day-off night held for serve day ${built.serveDay}: the limit can't take 8 A for the whole window`);
     }

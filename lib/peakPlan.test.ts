@@ -285,3 +285,24 @@ test('week: a 7-night plan is fast', () => {
   const per = (Date.now() - t0) / 20;
   assert.ok(per < 250, `${per} ms per plan`);
 });
+
+test('withPeak: an off night with a small need targets the planned 8 A x 8 h morning, not soc + need', () => {
+  const base = { ...tonightBase, workDays: new Set([D + 1, D + 2, D + 3]), usePctOff: 3 };
+  const roomy = { aimKw: 6, houseKw: 1, headroomKw: [5, 5, 5] };
+  const r = planTonight({ ...base, socPct: 40, peak: [roomy, roomy, roomy, roomy, roomy] });
+  const gain = (8 * 0.24 * 8) / 1.44;   // 10.67 %
+  assert.equal(r.plan.peak?.charge, true);
+  near(r.plan.targetPct as number, 40 + gain, 0.5);
+  assert.ok((r.plan.targetPct as number) - 40 >= gain - 1e-6, `${r.plan.targetPct}`);
+  near(r.plan.totalPct, (r.plan.targetPct as number) - 40);
+});
+
+test('planTonight without a peak forecast: an off night charges 8 A for the whole window, or holds when it does not fit', () => {
+  const base = { ...tonightBase, workDays: new Set([D + 1, D + 2]), usePctOff: 0, floorPct: null as unknown as number };
+  const fit = planTonight({ ...base, socPct: 50 });
+  assert.equal(fit.plan.offSkip, false);
+  assert.ok((fit.plan.amps ?? 0) >= 8);
+  near(fit.plan.targetPct as number, 50 + (8 * 0.24 * 8) / 1.44, 1e-6);
+  const full = planTonight({ ...base, socPct: 70 });
+  assert.equal(full.plan.offSkip, true);
+});
