@@ -18,6 +18,9 @@ export const AMP_STEP = 2;
 const SHORT_USD_PER_PCT = 50;               // far above any demand cost: never short to save money
 const COST_EPS = 0.005;
 const FULL_WINDOW_HOURS = 8;
+export const PEAK_HORIZON_MAX = 7;           // nights planned together: through the next work stretch, at most this many
+export const BRUTE_FORCE_NIGHTS = 3;         // up to this many nights the full search runs; longer horizons use the DP
+const SOC_GRID_PCT = 0.5;                    // the DP's SoC step (rounded down: never counts charge it lacks)
 
 export interface PeakNightIn {
   aimKw: number | null;     // the line to stay under (display)
@@ -28,6 +31,9 @@ export interface PeakNightIn {
 export interface PeakHorizonNight extends PeakNightIn {
   hours: number;            // charge hours that night
   usePct: number;           // the day's expected use in %, no margin
+  // A day off (Penn 2026-12-02): the night always charges, 8 A or more for the whole fixed 8 h; it is
+  // held only when 8 A for the whole window would run past the limit (never a partial night).
+  offDay?: boolean;
 }
 
 export interface PeakPlanInput {
@@ -49,6 +55,9 @@ export interface PeakChoice {
   costUsd: number[];            // expected demand charge per night
   totalUsd: number;             // the nights plus the charge still owed after them
   shortPct: number;             // morning charge missing over the horizon (0 unless even 48A can't)
+  // The day-off whole-night rule could not be kept without a morning going short, so the rule was
+  // dropped for this plan (the safety exception: low-SoC floor / the next work day's need).
+  relaxed?: boolean;
 }
 
 const scenarios = (n: PeakNightIn) => (n.headroomKw.length ? n.headroomKw : [0]);
@@ -73,6 +82,18 @@ export function ampSteps(minAmps: number, maxAmps: number): number[] {
 }
 
 const gainPct = (amps: number, hours: number, kwhPerPct: number) => (amps * KW_PER_AMP * hours) / kwhPerPct;
+
+// The amp choices for a night at `soc` (SoC at the night's start). A day off with the rule on must
+// charge (hold only when nothing fits), at an amp setting at `amps` when that amp setting for the whole fixed 8 h still fits under
+// the limit: charging stops at the limit, which would make it a partial night.
+function optionsFor(night: PeakHorizonNight, soc: number, p: PeakPlanInput, steps: number[], rule: boolean): Array<number | null> {
+  if (!(night.hours > 0) || soc >= p.limitPct) return [null];
+  if (!rule || !night.offDay) return [null, ...steps];
+  // Days off always charge, for the whole window at 8 A or more; they hold only when even the
+  // minimum 8 A for the whole window would run past the limit.
+  const fits = steps.filter((a) => soc + gainPct(a, FULL_WINDOW_HOURS, p.kwhPerPct) <= p.limitPct + 1e-9);
+  return fits.length ? fits : [null];
+}
 
 export function morningOf(soc: number, amps: number | null, hours: number, limit: number, kwhPerPct: number): number {
   if (!amps || hours <= 0 || soc >= limit) return soc;
@@ -99,7 +120,7 @@ export function requiredMornings(p: PeakPlanInput): number[] {
 
 interface Scored { amps: Array<number | null>; morning: number[]; cost: number[]; total: number; short: number; maxOver: number; sumAmps: number }
 
-export function planNights(p: PeakPlanInput): PeakChoice {
+function planBrute(p: PeakPlanInput, rule: boolean): PeakChoice {
   const n = p.nights;
   const steps = ampSteps(p.minAmps, p.maxAmps);
   const need = n.map((x) => Math.min(p.limitPct, p.floorPct + Math.max(0, x.usePct) * p.margin));
@@ -140,7 +161,7 @@ export function planNights(p: PeakPlanInput): PeakChoice {
       if (!best || better(s, best)) best = s;
       return;
     }
-    const opts: Array<number | null> = n[k].hours > 0 && soc < p.limitPct ? [null, ...steps] : [null];
+    const opts = optionsFor(n[k], soc, p, steps, rule);
     for (const a of opts) {
       amps[k] = a;
       morning[k] = morningOf(soc, a, n[k].hours, p.limitPct, p.kwhPerPct);
@@ -160,4 +181,82 @@ export function planNights(p: PeakPlanInput): PeakChoice {
     totalUsd: b.total,
     shortPct: b.short,
   };
+}
+
+
+// ---- longer horizons: DP over the SoC grid --------------------------------------------------
+// Scored like planBrute, except the order is: shortfall, then the lowest amp level every night can
+// stay under (the flattest week), then the demand charge, then the higher morning tonight. The
+// level is found by trying each cap in turn (at most ~21), each a DP over (night, SoC step) with
+// ~22 choices: about 7 x 200 x 22 x 21 cheap steps per run.
+interface Cell { value: number; short: number; from: number; amps: number | null; morning: number; soc: number }
+
+function planDp(p: PeakPlanInput, rule: boolean): PeakChoice {
+  const n = p.nights;
+  const steps = ampSteps(p.minAmps, p.maxAmps);
+  const need = n.map((x) => Math.min(p.limitPct, p.floorPct + Math.max(0, x.usePct) * p.margin));
+  const G = Math.floor(100 / SOC_GRID_PCT) + 1;
+  const gridOf = (soc: number) => Math.max(0, Math.min(G - 1, Math.floor(soc / SOC_GRID_PCT + 1e-9)));
+  const costTab = n.map((x) => new Map<number, number>(steps.map((a) => [a, nightCostUsd(a, scenarios(x))])));
+
+  const run = (cap: number) => {
+    const layers: Array<Array<Cell | null>> = [new Array<Cell | null>(G).fill(null)];
+    layers[0][gridOf(p.socPct)] = { value: 0, short: 0, from: -1, amps: null, morning: p.socPct, soc: p.socPct };
+    for (let k = 0; k < n.length; k++) {
+      const next = new Array<Cell | null>(G).fill(null);
+      for (let g = 0; g < G; g++) {
+        const cur = layers[k][g];
+        if (!cur) continue;
+        const opts = optionsFor(n[k], cur.soc, p, steps, rule).filter((a) => a === null || a <= cap);
+        for (const a of opts) {
+          const morning = morningOf(cur.soc, a, n[k].hours, p.limitPct, p.kwhPerPct);
+          const short = Math.max(0, need[k] - morning);
+          const cost = a === null ? 0 : (costTab[k].get(a) as number);
+          const after = Math.max(0, morning - Math.max(0, n[k].usePct) * p.margin);
+          const ng = gridOf(after);
+          const value = cur.value + SHORT_USD_PER_PCT * short + cost - (k === 0 ? 1e-4 * morning : 0) + 1e-7 * (a ?? 0);
+          const old = next[ng];
+          if (!old || value < old.value - 1e-12) next[ng] = { value, short: cur.short + short, from: g, amps: a, morning, soc: after };
+        }
+      }
+      layers.push(next);
+    }
+    let endG = -1;
+    layers[n.length].forEach((c, g) => { if (c && (endG < 0 || c.value < (layers[n.length][endG] as Cell).value)) endG = g; });
+    return endG < 0 ? null : { layers, endG, short: (layers[n.length][endG] as Cell).short };
+  };
+
+  const open = run(p.maxAmps) as NonNullable<ReturnType<typeof run>>;
+  let pick = open;
+  for (const cap of steps) {
+    if (cap >= p.maxAmps) break;
+    const r = run(cap);
+    if (r && r.short <= open.short + 1e-6) { pick = r; break; }
+  }
+  const amps: Array<number | null> = new Array(n.length).fill(null);
+  const morning: number[] = new Array(n.length).fill(0);
+  let g = pick.endG;
+  for (let k = n.length; k >= 1; k--) {
+    const c = pick.layers[k][g] as Cell;
+    amps[k - 1] = c.amps; morning[k - 1] = c.morning; g = c.from;
+  }
+  const costs = amps.map((a, i) => nightCostUsd(a, scenarios(n[i])));
+  return {
+    amps, morningPct: morning, requiredPct: requiredMornings(p),
+    overKw: amps.map((a, i) => overKwOf(a, scenarios(n[i]))),
+    costUsd: costs, totalUsd: costs.reduce((x, c) => x + c, 0), shortPct: pick.short,
+  };
+}
+
+// Tonight and the nights after it, through the next work stretch (at most PEAK_HORIZON_MAX). Up to
+// BRUTE_FORCE_NIGHTS nights the full search runs (unchanged); longer horizons use the DP. The day-off
+// whole-night rule is dropped for the plan (relaxed) when keeping it leaves a morning short.
+export function planNights(p: PeakPlanInput): PeakChoice {
+  const nights = p.nights.slice(0, PEAK_HORIZON_MAX);
+  const q = { ...p, nights };
+  const solve = (rule: boolean) => (nights.length <= BRUTE_FORCE_NIGHTS ? planBrute(q, rule) : planDp(q, rule));
+  const ruled = solve(true);
+  if (ruled.shortPct <= 1e-6 || !nights.some((x) => x.offDay)) return ruled;
+  const free = solve(false);
+  return free.shortPct < ruled.shortPct - 1e-6 ? { ...free, relaxed: true } : ruled;
 }

@@ -158,13 +158,13 @@ export async function loadPeakDays(opts: {
   }
 }
 
-// Room under the peak for the serve day and the two after it. highs[k]: the forecast high of
+// Room under the peak for the serve day and the days after it (`count`, default the serve day + 2). highs[k]: the forecast high of
 // serveDay + k (null = unknown; the forecast then ignores temperature).
 export function peakNightsFor(
-  days: PeakDay[], serveDay: number, workDays: Set<number> | null, highs: Array<number | null>, houseSince: string | null,
+  days: PeakDay[], serveDay: number, workDays: Set<number> | null, highs: Array<number | null>, houseSince: string | null, count = 3,
 ): PeakNightIn[] {
   const out: PeakNightIn[] = [];
-  for (let k = 0; k < 3; k++) {
+  for (let k = 0; k < count; k++) {
     const day = serveDay + k;
     const month = new Date(day * 86_400_000).getUTCMonth() + 1;
     const f = nightForecast(days, { month, isWork: workDays ? workDays.has(day) : null, tempF: highs[k] ?? null }, houseSince);

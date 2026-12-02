@@ -9,7 +9,7 @@ import {
 } from './peakPlan.ts';
 import { nightForecast, similarity, weightedQuantile, type PeakDay } from './peakForecast.ts';
 import { fillHighs, highLines, highsUrl, parseHighs, parsePeakCsv, peakNightsFor, roundCoord } from './peakData.ts';
-import { planTonight, type Shift } from './chargePlan.ts';
+import { horizonNights, planTonight, type Shift } from './chargePlan.ts';
 import { arrivalPlugAlert, plugDecision } from './planAlerts.ts';
 
 const near = (a: number, b: number, eps = 1e-6) => assert.ok(Math.abs(a - b) < eps, `${a} vs ${b}`);
@@ -234,4 +234,54 @@ test('plugDecision + arrival push: the peak reason', () => {
   });
   assert.equal(a?.title, 'Plug in the Rivian');
   assert.match(a?.message ?? '', /Tomorrow is covered \(needs 42%\), but charging tonight keeps the next nights under the demand peak\. Plan: 20A/);
+});
+
+// ---- days off bank charge for the work week (Penn 2026-12-02) ---------------------------------
+const nightOf = (use: number, over: { hours?: number; offDay?: boolean } = {}) => ({ ...night([], over.hours ?? 8, use), offDay: !!over.offDay });
+
+test('horizonNights: through the end of the next work stretch, 3 to 7 nights', () => {
+  assert.equal(horizonNights(D, null), 3);
+  assert.equal(horizonNights(D, new Set()), 3);
+  assert.equal(horizonNights(D, new Set([D])), 3);
+  assert.equal(horizonNights(D, new Set([D + 2, D + 3, D + 4])), 5);
+  assert.equal(horizonNights(D, new Set([D + 3, D + 4, D + 5, D + 6, D + 7, D + 8])), 7);
+});
+
+test('week: off nights bank charge so the work week stays at the 8 A minimum', () => {
+  const nights = [nightOf(3, { offDay: true }), nightOf(3, { offDay: true }), nightOf(3, { offDay: true }), nightOf(15), nightOf(15), nightOf(15), nightOf(15)];
+  const week = planNights(input({ socPct: 40, nights }));
+  assert.equal(week.shortPct, 0);
+  assert.ok(Math.max(...week.amps.map((a) => a ?? 0)) <= 8, JSON.stringify(week.amps));
+  assert.ok(week.amps.slice(0, 3).some((a) => a !== null), 'an off night charges');
+  for (const a of week.amps) assert.ok(a === null || a >= 8);
+  // every off night charges (8 A or more, whole window), none is skipped
+  assert.ok(week.amps.slice(0, 3).every((a) => a !== null && a >= 8));
+});
+
+test('week: an off night always charges 8 A or more, held only when 8 A for the whole 8 h passes the limit', () => {
+  const r = planNights(input({ socPct: 65, nights: [nightOf(3, { offDay: true }), nightOf(15), nightOf(15)] }));
+  assert.equal(r.amps[0], null);          // 65% + 8 A x 8 h (10.7%) is over the 70% limit: held, never a partial charge
+  assert.equal(r.relaxed, undefined);
+  const ok = planNights(input({ socPct: 55, nights: [nightOf(3, { offDay: true }), nightOf(15), nightOf(15)] }));
+  assert.ok(ok.amps[0] !== null && ok.amps[0] >= 8);   // 55% + 10.7% fits: charged, never skipped
+  // every charged off night in a longer plan runs whole
+  const nights = [nightOf(3, { offDay: true }), nightOf(3, { offDay: true }), nightOf(15), nightOf(15), nightOf(15)];
+  const w = planNights(input({ socPct: 55, nights }));
+  w.amps.slice(0, 2).forEach((a, i) => { if (a !== null) assert.ok(w.morningPct[i] - 0 <= 70 + 1e-9); });
+});
+
+test('week: the safety exception relaxes the day-off rule when holding would leave a morning short', () => {
+  const nights = [nightOf(3, { offDay: true }), nightOf(15, { hours: 1 }), nightOf(15)];
+  const r = planNights(input({ socPct: 30, limitPct: 40, nights }));
+  assert.equal(r.relaxed, true);
+  assert.notEqual(r.amps[0], null);
+});
+
+test('week: a 7-night plan is fast', () => {
+  const room = [0.5, 1, 2, 3, 4];
+  const nights = [0, 1, 2, 3, 4, 5, 6].map((k) => ({ ...night(room, 8, k < 3 ? 3 : 15), offDay: k < 3 }));
+  const t0 = Date.now();
+  for (let i = 0; i < 20; i++) planNights(input({ socPct: 35, nights }));
+  const per = (Date.now() - t0) / 20;
+  assert.ok(per < 250, `${per} ms per plan`);
 });
