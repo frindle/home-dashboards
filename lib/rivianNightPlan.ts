@@ -26,7 +26,7 @@ import { readTripChoices } from '@/lib/tripStore';
 import { loadPeakDays, peakNightsFor } from '@/lib/peakData';
 import { commuteFloorNow } from '@/lib/workPlace';
 import { pacificFields } from '@/lib/pacificTime';
-import type { PeakNightIn } from '@/lib/peakPlan';
+import { PEAK_HORIZON_MAX, type PeakNightIn } from '@/lib/peakPlan';
 
 export const RIVIAN_MIN_AMPS = 8;   // Rivian app floor (Penn 11-12: lowest it allows is 8A)
 export const RIVIAN_MAX_AMPS = 48;
@@ -184,8 +184,8 @@ async function peakNightsNow(
   const lon = cfg.weather.lon ?? cfg.home.lon;
   const days = await loadPeakDays({ workDays, lat, lon, now: nowMs });
   const serveDay = nextUseDay(nowMs);
-  const highs = [0, 1, 2].map((k) => (k === 0 && forecastHighF !== null ? forecastHighF : highOnDay(temps, serveDay + k)));
-  const nights = peakNightsFor(days, serveDay, workDays, highs, houseSince);
+  const highs = Array.from({ length: PEAK_HORIZON_MAX }, (_, k) => k).map((k) => (k === 0 && forecastHighF !== null ? forecastHighF : highOnDay(temps, serveDay + k)));
+  const nights = peakNightsFor(days, serveDay, workDays, highs, houseSince, PEAK_HORIZON_MAX);
   // No forecast for any night (no NV usage yet, Influx down): the plain plan, unchanged.
   return nights.some((n) => n.headroomKw.length) ? nights : null;
 }

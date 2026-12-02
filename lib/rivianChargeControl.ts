@@ -265,10 +265,21 @@ async function runOnce(now: number, arrived = false): Promise<RivianChargeStatus
       override: ov,
       peakCharge: planPeak ? planPeak.amps[0] !== null : null,
     });
-    if (!off && status.controlEnabled && plug.needed === false && planPlug.needed === false && built) {
+    // Day off (Penn 2026-12-02): "nights before days off need to charge at 8a or more". Such a night
+    // always charges, so offSkip is only the held case: 8 A for the whole window would run past the
+    // limit, so the night is held whatever the forecast room. A plug-in call that says tonight IS
+    // needed (the car's real SoC, a trip override) keeps the charge.
+    if (plan?.offSkip && slot !== null && built) {
+      console.log(`[rivian-charge] day-off night held for serve day ${built.serveDay}: the limit can't take 8 A for the whole window`);
+    }
+    if (plan?.offSafety && slot !== null && built) {
+      console.log(`[rivian-charge] day-off safety exception for serve day ${built.serveDay} (${plan.offSafety}), charging`);
+    }
+    const offSkipNight = !!plan?.offSkip && plug.needed !== true && planPlug.needed !== true && !activeOverride;
+    if (!off && status.controlEnabled && ((plug.needed === false && planPlug.needed === false) || offSkipNight) && built) {
       const room = await serveRoomFor(store, run, built.serveDay, now, forecastTemps);
       const rejected = store.holdRejectedServe === built.serveDay;
-      noNeedFits_ = rejected || noNeedFits(room.headroomKw, RIVIAN_MIN_AMPS);
+      noNeedFits_ = rejected || (offSkipNight ? false : noNeedFits(room.headroomKw, RIVIAN_MIN_AMPS));
       holdNight = !noNeedFits_;
       status.noNeed = { roomKw: room.headroomKw[NO_NEED_ROOM_QUANTILE_INDEX] ?? null, hold: holdNight };
     }

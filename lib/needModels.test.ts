@@ -354,3 +354,21 @@ test('nightPlan: a day off with a floor uses the work-day buffers (reach = 25 + 
   });
   assert.ok(Math.abs(q.needPct - 22) < 1e-9);
 });
+
+test('offDayNeed: only driven days off count, over the last 60 days, 5 days minimum, else the fallback', () => {
+  const work: string[] = [];
+  const rows: DailyUse[] = [];
+  for (let i = 0; i < 70; i++) {
+    const isWork = i % 7 < 4;
+    if (isWork) work.push(date(i));
+    // days off: parked days (0 drives, 1%) alternate with driven ones (12%); older than 60 days: 40% driven
+    const driven = i % 2 === 0;
+    rows.push(row(i, isWork ? 30 : i < 70 - 60 ? 40 : driven ? 12 : 1, { drives: isWork || driven ? 2 : 0 }));
+  }
+  const o = offDayNeed(buildNeedData(rows, [], work), date(70))!;
+  assert.equal(o.source, 'off-avg');
+  assert.ok(Math.abs(o.pct - 12) < 1e-9, String(o.pct));        // the parked 1% days are left out
+  // too few driven days off in the window: the existing fallback, not the average
+  const few = rows.map((r, i) => (i >= 10 && i % 7 >= 4 && i % 2 === 1 ? r : i >= 10 && i % 7 >= 4 ? { ...r, drives: 0 } : r));
+  assert.notEqual(offDayNeed(buildNeedData(few, [], work), date(70))?.source, 'off-avg');
+});

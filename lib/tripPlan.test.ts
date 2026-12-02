@@ -252,3 +252,11 @@ test('without nowMs nothing is filtered (future days)', async () => {
   const d = (await planTripDay(input([ev('e', 7, 8, ERRAND)])))!;
   near(d.miles, 40, 1);
 });
+
+test('off day: the need is the larger of the history average and the personal-calendar trip', () => {
+  const history = 15;
+  const small = adjustForTrip({ isWork: false, baseNeedPct: history, miles: 8, extraMiles: 0, highF: 80 });
+  assert.equal(small.needPct, history);                                // history beats a short calendar errand
+  const far = adjustForTrip({ isWork: false, baseNeedPct: history, miles: 70, extraMiles: 0, highF: 80 });
+  assert.ok(far.needPct > history);                                    // a long calendar day beats the history
+});

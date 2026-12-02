@@ -31,7 +31,7 @@
 //
 // Pure functions (relative .ts imports only), so node:test can load this file directly.
 import {
-  KW_PER_AMP, nightCostUsd, overKwOf, planNights,
+  KW_PER_AMP, nightCostUsd, overKwOf, PEAK_HORIZON_MAX, planNights,
   type PeakChoice, type PeakHorizonNight, type PeakNightIn, type PeakPlanInput,
 } from './peakPlan.ts';
 
@@ -371,6 +371,11 @@ export interface NightPlan {
   raiseLimitTo: number | null;
   shortfallPct: number;       // what can't be put in at maxAmps (tonight + the short night)
   shortfall: boolean;
+  // Penn 2026-12-02: a day-off night always charges, for the whole window at minAmps or more. It is
+  // held (offSkip) only when minAmps for the whole fixed 8 h would run past the limit; later nights
+  // carry the need.
+  offSkip: boolean;
+  offSafety: OffSafety | null;   // set when a safety exception kept or changed an off-night charge
   peak?: PeakView | null;     // Rev 18: set when the demand-aware planner chose tonight's amps
 }
 
@@ -414,6 +419,17 @@ function needFor(p: {
   return { needPct: Math.max(0, target - p.soc), reachTargetPct: reach, gapPct: gap };
 }
 
+// Amps the need would take spread over `hours` at the charger's voltage, before the minimum.
+export function rawAmpsFor(kwh: number, hours: number): number {
+  return hours > 0 ? Math.max(0, kwh) / ((CHARGE_VOLTS / 1000) * hours) : Infinity;
+}
+
+// Day-off nights (Penn 2026-12-02): "nights before days off need to charge at 8a or more if more is
+// required to meet our driving goal". The planner (peakPlan, withPeak) charges every such night for
+// the whole fixed 8 h window at 8 A or more, and holds it only when the limit can't take 8 A for
+// the whole window. 'floor' / 'next-night' / 'week' mark a charge kept by a safety exception.
+export type OffSafety = 'floor' | 'next-night' | 'soc-unknown' | 'week' | 'limit';
+
 export function nightPlan(p: NightPlanInput): NightPlan {
   const soc = known(p.socPct) ? p.socPct : null;
   const limit = known(p.limitPct) ? p.limitPct : null;
@@ -452,6 +468,7 @@ export function nightPlan(p: NightPlanInput): NightPlan {
   const amps = hours > 0 ? ampsForNeed(kwh, hours, p.minAmps, p.maxAmps) : null;
   const shortfallPct = Math.max(0, own.needPct - tonightMaxPct) + nextShort;
   return {
+    offSkip: false, offSafety: null,
     isWork: p.isWork,
     windowHours: hours,
     nextWindowHours: p.next ? p.next.hours : null,
@@ -543,17 +560,55 @@ export function planTonight(p: TonightInputs): TonightResult {
   const floor = typeof p.floorPct === 'number' && p.floorPct > 0 ? p.floorPct : null;
   let peakInput: Omit<PeakPlanInput, 'socPct'> | null = null;
   if (p.peak && limit !== null && floor !== null) {
-    const hours = [window.hours, nextWindow.hours, nightWindow(p.day + 2, p.shifts).hours];
+    // Tonight through the end of the next work stretch (Penn 2026-12-02: days off bank charge at
+    // low amps for the work week), at least the old three nights, at most PEAK_HORIZON_MAX.
+    const count = horizonNights(p.day, p.workDays);
+    const hours = Array.from({ length: count }, (_, k) => (k === 0 ? window.hours : k === 1 ? nextWindow.hours : nightWindow(p.day + k, p.shifts).hours));
     const nights: PeakHorizonNight[] = hours.map((h, k) => ({
       ...(p.peak![k] ?? { aimKw: null, houseKw: null, headroomKw: [] }),
       hours: h,
       usePct: useOn(p.day + k, !!p.workDays?.has(p.day + k)),
+      offDay: p.workDays ? !p.workDays.has(p.day + k) : false,
     }));
     const margin = typeof p.margin === 'number' && p.margin >= 1 ? p.margin : 1;
     peakInput = { limitPct: limit, floorPct: floor, margin, kwhPerPct: p.kwhPerPct, nights, minAmps: p.minAmps, maxAmps: p.maxAmps };
     if (known(p.socPct)) plan = withPeak(plan, planNights({ ...peakInput, socPct: p.socPct }), nights[0], p.socPct, limit, p.kwhPerPct, p.minAmps, p.maxAmps);
+  } else if (!isWork && known(p.socPct) && limit !== null) {
+    plan = offNightWithoutPeak(plan, p.socPct, limit, p.kwhPerPct, p.minAmps, p.maxAmps);
   }
   return { day: p.day, isWork, window, nextWindow, conflict: window.conflict || nextWindow.conflict, plan, readings, peakInput };
+}
+
+// Nights the demand planner looks at: serve day through the last day of the next work stretch,
+// 3 at least (the old horizon), PEAK_HORIZON_MAX at most; 3 without a calendar.
+export function horizonNights(day: number, workDays: Set<number> | null): number {
+  if (!workDays) return 3;
+  let first = -1;
+  for (let k = 0; k < PEAK_HORIZON_MAX; k++) if (workDays.has(day + k)) { first = k; break; }
+  if (first < 0) return 3;
+  let end = first;
+  while (end + 1 < PEAK_HORIZON_MAX && workDays.has(day + end + 1)) end++;
+  return Math.max(3, Math.min(PEAK_HORIZON_MAX, end + 1));
+}
+
+// Day-off night with no peak forecast (Penn 2026-12-02): the same rule as the planner. If minAmps for
+// the whole fixed 8 h fits under the limit, charge at least that much, the target at that morning;
+// otherwise hold (offSkip) unless the night has a need of its own.
+export function offNightWithoutPeak(
+  plan: NightPlan, soc: number, limit: number, kwhPerPct: number, minAmps: number, maxAmps: number,
+): NightPlan {
+  const hours = plan.windowHours;
+  if (!(hours > 0)) return plan;
+  const bankPct = (minAmps * (CHARGE_VOLTS / 1000) * CHARGE_WINDOW_HOURS) / kwhPerPct;
+  if (soc + bankPct > limit + 1e-9) {
+    return plan.needPct > 1e-9 ? plan : { ...plan, offSkip: true };
+  }
+  const totalPct = Math.max(plan.totalPct, bankPct);
+  const amps = ampsForNeed(totalPct * kwhPerPct, hours, minAmps, maxAmps);
+  return {
+    ...plan, totalPct, bufferPct: Math.max(0, totalPct - plan.needPct), targetPct: soc + totalPct, kwh: totalPct * kwhPerPct, amps,
+    endPct: amps === null ? soc : Math.max(soc, Math.min(limit, soc + (amps * (CHARGE_VOLTS / 1000) * hours) / kwhPerPct)),
+  };
 }
 
 // Tonight's plan with the demand planner's amps. It never goes below what tonight's own need
@@ -570,10 +625,18 @@ export function withPeak(
   const pick = c.amps[0];
   const charge = pick !== null || ownAmps !== null;
   const amps = Math.max(pick ?? 0, ownAmps ?? 0, minAmps);
-  const totalPct = Math.max(plan.needPct, c.requiredPct[0] - soc, 0);
+  // The target is the planner's chosen morning, so the whole night runs and banks what the later
+  // nights were planned to rely on (a partial charge would stop at the minimum and bank nothing).
+  const planned = pick !== null ? Math.min(limit, c.morningPct[0]) - soc : 0;
+  const totalPct = Math.max(plan.needPct, c.requiredPct[0] - soc, planned, 0);
+  // The peak plan can ask for more than the plain need (the morning the next nights require).
+  // A day off is held only when the limit can't take 8 A for the whole window (no own need, no charge picked).
+  const offSkip = !plan.isWork && !charge;
   const room = night.headroomKw.length ? [...night.headroomKw].sort((a, b) => a - b)[Math.floor(night.headroomKw.length / 2)] : null;
   return {
     ...plan,
+    offSkip,
+    offSafety: plan.offSafety ?? (c.relaxed && !plan.isWork && charge ? 'week' : null),
     bufferPct: Math.max(0, totalPct - plan.needPct),
     totalPct,
     targetPct: soc + totalPct,

@@ -177,15 +177,17 @@ export function ewmaNeed(data: NeedData, asOf: string, isWork: boolean): EwmaNee
 
 // ---- days off ------------------------------------------------------------
 
-export const OFF_WINDOW_DAYS = 90;   // days off in this many days before asOf count
+export const OFF_WINDOW_DAYS = 60;   // driven days off in this many days before asOf count
 export const OFF_FENCE_IQR = 1.5;    // Tukey fences: outside Q1 - k*IQR .. Q3 + k*IQR is an outlier
 
 export interface OffNeed { pct: number; source: 'off-avg' | 'kind' | 'all'; days: number; dropped: number }
 
 // Days off (Penn, 2026-11-12): "use averages of past days off, minus outliers,
 // or our calendar, whichever is more", with the same buffers as a work day.
-// This is the average half: the plain mean of the known days off in the last
-// OFF_WINDOW_DAYS, outliers (road trips, days the car sat) dropped by Tukey
+// Penn 2026-12-02: the average is over days off the car was driven only ("not
+// including days not driven"), so parked days no longer pull it down.
+// This is the average half: the plain mean of the known driven days off in the last
+// OFF_WINDOW_DAYS (60), outliers (road trips, days the car sat) dropped by Tukey
 // fences. The calendar half is the trip layer (tripPlan.adjustForTrip: need =
 // max(this, routed events x 1.1)); the buffers (25% floor, x1.1) are nightPlan's.
 // Fewer than MIN_DAYS_PER_KIND days off kept: ewmaNeed's off/all-days mean.
@@ -194,7 +196,7 @@ export function offDayNeed(data: NeedData, asOf: string): OffNeed | null {
   const vals: number[] = [];
   for (const r of data.rows) {
     if (r.date >= asOf) break;
-    if (r.date < from || data.workDays.has(r.date) || !knownUse(r)) continue;
+    if (r.date < from || data.workDays.has(r.date) || !knownUse(r) || !(r.drives > 0)) continue;
     vals.push(r.used_pct);
   }
   const sorted = [...vals].sort((a, b) => a - b);

@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  ampsFor, dayTimeMs, historyStartMs, nightPlan, nightWindow, planTonight, sinceHistoryStart, topUpLimitFor,
+  ampsFor, CHARGE_WINDOW_HOURS, dayTimeMs, historyStartMs, nightPlan, nightWindow, planTonight, sinceHistoryStart, topUpLimitFor,
   type Shift,
 } from './chargePlan.ts';
 
@@ -131,4 +131,14 @@ test('sinceHistoryStart: rows before the cutoff are the old Rivian', () => {
   assert.equal(sinceHistoryStart(rows, null).length, 2);
   assert.equal(sinceHistoryStart(rows, 'garbled').length, 2);
   assert.equal(historyStartMs('2026-05-06'), new Date(2026, 4, 6).getTime());
+});
+
+
+// ---- the 8 A floor (Penn 2026-12-02) ----
+const off8 = { ...base, minAmps: 8, kwhPerPct: 1, floorPct: null, margin: 1, isWork: false, windowHours: 8, limitPct: 70 };
+
+test('8 A floor: a small need still gets minAmps; a vehicle max under it keeps its own limit', () => {
+  assert.equal(ampsFor(1, 8, 48), 8);
+  assert.equal(nightPlan({ ...off8, isWork: true, socPct: 60, usePct: 1 }).amps, 8);
+  assert.equal(ampsFor(1, 8, 6), 6);
 });
