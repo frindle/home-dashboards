@@ -79,9 +79,9 @@ export default function EnergyUploadPage() {
           <div className="admin-title">NV Energy import</div>
           <div className="admin-subtitle">Add the interval and demand CSVs from NV Energy to InfluxDB.</div>
         </div>
-        <a href="/" className="btn-secondary">
+        <a href="/admin" className="btn-secondary">
           <span className="icon" style={{ fontSize: 16 }}>arrow_back</span>
-          Dashboard
+          Settings
         </a>
       </div>
 
