@@ -880,6 +880,8 @@ input[type="email"].form-input { font-family: 'Space Grotesk', sans-serif; }
 .nve-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; align-items: center; }
 .nve-chip { padding: 2px 8px; border-radius: 6px; font-size: 11px; background: var(--surface2); border: 1px solid var(--orange); color: var(--orange); }
 .nve-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.nve-through { font-size: 13px; line-height: 1.6; }
+.nve-through .nve-k { font-size: 12px; }
 @media (max-width: 600px) {
   .admin-page { padding: 16px; }
   .nve-peak-num { font-size: 36px; }

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import NveDataThrough from '@/components/NveDataThrough';
 
 interface Summary {
   files: { interval: number; demand: number };
@@ -22,6 +23,7 @@ export default function EnergyUploadPage() {
   const [token, setToken] = useState('');
   const [error, setError] = useState('');
   const [result, setResult] = useState<{ intervals: number; days: number } | null>(null);
+  const [refresh, setRefresh] = useState(0);
   const input = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -65,7 +67,7 @@ export default function EnergyUploadPage() {
       });
       const j = await res.json();
       if (!res.ok) throw new Error(j.error ?? 'Import failed.');
-      setResult(j); setPhase('done');
+      setResult(j); setPhase('done'); setRefresh(n => n + 1);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Import failed.'); setPhase('preview');
     }
@@ -84,6 +86,8 @@ export default function EnergyUploadPage() {
           Settings
         </a>
       </div>
+
+      <div className="admin-section"><div className="admin-section-body"><NveDataThrough refresh={refresh} /></div></div>
 
       {error && <div className="nve-error" role="alert">{error}</div>}
 
