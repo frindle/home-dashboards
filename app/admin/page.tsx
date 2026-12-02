@@ -380,6 +380,26 @@ export default function AdminPage() {
         </div>
       </div>
 
+      {/* ── NV Energy usage import ── */}
+      <div className="admin-section">
+        <div className="admin-section-header">
+          <div className="admin-section-title">
+            <span className="icon" style={{ fontSize: 18 }}>electric_meter</span>
+            NV Energy usage
+          </div>
+        </div>
+        <div className="admin-section-body">
+          <a href="/energy-upload" className="btn-secondary">
+            <span className="icon" style={{ fontSize: 16 }}>upload_file</span>
+            Import NV Energy CSVs
+          </a>
+          <div className="form-hint">
+            Add the 15-minute interval and demand CSVs downloaded from NV Energy. Uploading a range that overlaps one
+            already imported replaces those intervals instead of adding them twice.
+          </div>
+        </div>
+      </div>
+
       {/* ── Privacy / Vacation Mode ── */}
       <div className="admin-section">
         <div className="admin-section-header">
