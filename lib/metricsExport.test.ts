@@ -132,6 +132,32 @@ test('index-keyed objects (as the raw route emits for arrays) are handled the sa
   assert.equal(buildInfluxLines(asObj, OPTS), buildInfluxLines(SOURCES, OPTS));
 });
 
+test('stale_s is seconds since the cached snapshot timestamp (cached data only)', () => {
+  const now = SOURCES.teslaState.fetchedAt + 90_000;
+  const out = buildInfluxLines(SOURCES, OPTS, now);
+  assert.match(out.split('\n').find((l) => l.startsWith('ev_raw_tesla_state'))!, /,stale_s=90(,|$)/);
+  assert.match(out.split('\n').find((l) => l.startsWith('ev_raw_rivian_state'))!, /stale_s=\d+/);
+  const solo = buildInfluxLines({ teslaState: { state: { chargePercent: 1 } } }, OPTS, now);
+  assert.ok(!solo.includes('stale_s'), 'no timestamp, no stale_s');
+});
+
+test('extra sources: positions, places and identity are dropped, scalars kept', () => {
+  const extra = {
+    rivianPush: { updatedAt: 1796400000000, source: 'ws', vehicleState: { batteryLevel: { value: 50 }, gnssLocation: { latitude: 1, longitude: 2 } } },
+    telemetryHealth: { syncedOk: true, limitReached: false, checkedAt: 1796400000000, reason: 'frames-fresh', silenceMs: 5 },
+    sessionFlags: { tesla_reauth_required: { at: 5, reason: 'x' }, tesla_api_forbidden: { at: 6, status: 403, body: 'blob' } },
+    rivianDriveState: { lastParked: { ms: 9, soc: 40, odometerMi: 100, atHome: true, tempF: 50, cell: '8928308280fffff' }, open: null, skipUntilPark: false },
+    forecastSwitch: { off: false, sinceMs: null, untilMs: null },
+  };
+  const out = buildInfluxLines(extra, OPTS, 1796400060000);
+  assert.match(out, /ev_raw_rivian_push,vehicle=rivian .*vehicleState\.batteryLevel\.value=50/);
+  assert.match(out, /ev_raw_tesla_telemetry_health,vehicle=tesla .*syncedOk=true.*stale_s=60/);
+  assert.match(out, /ev_raw_session_flags tesla_reauth_required\.at=5,tesla_api_forbidden\.at=6,tesla_api_forbidden\.status=403\n/);
+  assert.match(out, /ev_raw_rivian_drive_state,vehicle=rivian lastParked\.ms=9,lastParked\.soc=40,lastParked\.odometerMi=100,lastParked\.atHome=true,lastParked\.tempF=50,skipUntilPark=false/);
+  assert.match(out, /ev_raw_forecast_switch off=false/);
+  assert.ok(!/cell|8928308|latitude|gnss|blob/.test(out));
+});
+
 test('cold cache gives an empty body (route answers 204)', () => {
   assert.equal(buildInfluxLines({ rivianRaw: null, rivianState: null, teslaState: null, parallax: null, lastStatus: null }, OPTS), '');
   assert.equal(buildInfluxLines({}, OPTS), '');

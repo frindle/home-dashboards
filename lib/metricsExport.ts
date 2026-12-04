@@ -20,6 +20,20 @@ export const RAW_SOURCES: Record<string, string> = {
   lastStatus: 'last-status.json',
 };
 
+// Extra per-car / plan state files exported ONLY by /api/metrics/influx (the
+// raw route keeps its fixed set). Files holding only secrets, places or
+// identity (config, tokens, login-debug, trip-choices, geo-overrides,
+// route-cache, shift-choices) are deliberately absent.
+export const INFLUX_EXTRA_SOURCES: Record<string, string> = {
+  rivianPush: 'rivian-push-state.json',
+  telemetryHealth: 'telemetry-health.json',
+  sessionFlags: 'session-flags.json',
+  rivianChargeOpen: 'rivian-charge-open.json',
+  rivianDriveState: 'rivian-drive-state.json',
+  rivianChargeOverride: 'rivian-charge-override.json',
+  forecastSwitch: 'forecast-switch.json',
+};
+
 // ---------------------------------------------------------------- raw route
 
 // Location keys stripped (recursively) when opts.vacationMode is true.
@@ -71,9 +85,12 @@ function readJson(path: string): unknown {
   }
 }
 
-export function readRawSources(dir: string = process.env.KEYS_DIR ?? join(process.cwd(), 'keys')): Record<string, unknown> {
+export function readRawSources(
+  dir: string = process.env.KEYS_DIR ?? join(process.cwd(), 'keys'),
+  files: Record<string, string> = RAW_SOURCES,
+): Record<string, unknown> {
   const sources: Record<string, unknown> = {};
-  for (const [name, file] of Object.entries(RAW_SOURCES)) {
+  for (const [name, file] of Object.entries(files)) {
     sources[name] = readJson(join(dir, file));
   }
   return sources;
@@ -90,6 +107,7 @@ export function readRawSources(dir: string = process.env.KEYS_DIR ?? join(proces
 const DENY_TOKENS = new Set([
   'vin', 'id', 'ids', 'uuid', 'name', 'address', 'email', 'phone', 'serial', 'url', 'uri',
   'lat', 'lon', 'lng', 'latitude', 'longitude', 'gps', 'gnss', 'location', 'heading', 'bearing', 'altitude',
+  'cell', 'place', 'places', 'city', 'street', 'zip', 'geo', 'geohash', 'route', 'destination', 'origin', 'waypoint',
   'token', 'secret', 'password', 'passwd', 'key', 'auth', 'cookie', 'credential', 'credentials',
 ]);
 // Dropped only in vacation mode: presence at home / favourite / work is
@@ -235,12 +253,46 @@ function push(lines: string[], m: string, tags: Record<string, string>, src: unk
 // Build the full line-protocol body from the raw source dumps. One
 // measurement per source, all prefixed ev_raw_. Returns '' when every source
 // is empty (cold cache).
-export function buildInfluxLines(sources: Record<string, unknown>, opts: MetricsRawOpts): string {
+// Cached data keeps its last values while a car sleeps, so each cached
+// snapshot also reports stale_s = seconds since its own timestamp (cache read
+// only, never a vehicle call). Written after the flattened fields.
+function staleSeconds(src: unknown, keys: string[], nowMs: number): number | null {
+  const o = obj(src);
+  if (!o) return null;
+  for (const k of keys) {
+    let v: unknown = o[k];
+    if (typeof v === 'string' && ISO_TS.test(v)) v = Date.parse(v);
+    if (typeof v === 'number' && Number.isFinite(v) && v > 1e11) return Math.max(0, Math.round((nowMs - v) / 1000));
+  }
+  return null;
+}
+
+function pushStale(
+  lines: string[], m: string, tags: Record<string, string>, src: unknown, opts: MetricsRawOpts,
+  tsKeys: string[], nowMs: number,
+) {
+  if (src === null || src === undefined) return;
+  const fields = flatten(src, opts);
+  const stale = staleSeconds(src, tsKeys, nowMs);
+  if (stale !== null) fields.set('stale_s', stale);
+  const l = lineProtocol(m, tags, fields);
+  if (l) lines.push(l);
+}
+
+export function buildInfluxLines(sources: Record<string, unknown>, opts: MetricsRawOpts, nowMs: number = Date.now()): string {
   const lines: string[] = [];
-  push(lines, 'ev_raw_rivian_raw', { vehicle: 'rivian' }, sources.rivianRaw, opts);
-  push(lines, 'ev_raw_rivian_state', { vehicle: 'rivian' }, sources.rivianState, opts);
-  push(lines, 'ev_raw_tesla_state', { vehicle: 'tesla' }, sources.teslaState, opts);
-  push(lines, 'ev_raw_parallax', { vehicle: 'rivian' }, sources.parallax, opts);
+  pushStale(lines, 'ev_raw_rivian_raw', { vehicle: 'rivian' }, sources.rivianRaw, opts, ['ts'], nowMs);
+  pushStale(lines, 'ev_raw_rivian_state', { vehicle: 'rivian' }, sources.rivianState, opts, ['fetchedAt'], nowMs);
+  // Tesla: last cached vehicle_data; fetchedAt is when the cache was last written.
+  pushStale(lines, 'ev_raw_tesla_state', { vehicle: 'tesla' }, sources.teslaState, opts, ['fetchedAt'], nowMs);
+  pushStale(lines, 'ev_raw_parallax', { vehicle: 'rivian' }, sources.parallax, opts, ['updatedAt'], nowMs);
+  pushStale(lines, 'ev_raw_rivian_push', { vehicle: 'rivian' }, sources.rivianPush, opts, ['updatedAt'], nowMs);
+  pushStale(lines, 'ev_raw_tesla_telemetry_health', { vehicle: 'tesla' }, sources.telemetryHealth, opts, ['checkedAt'], nowMs);
+  push(lines, 'ev_raw_session_flags', {}, sources.sessionFlags, opts);
+  push(lines, 'ev_raw_rivian_charge_open', { vehicle: 'rivian' }, sources.rivianChargeOpen, opts);
+  push(lines, 'ev_raw_rivian_drive_state', { vehicle: 'rivian' }, sources.rivianDriveState, opts);
+  push(lines, 'ev_raw_rivian_charge_override', { vehicle: 'rivian' }, sources.rivianChargeOverride, opts);
+  push(lines, 'ev_raw_forecast_switch', {}, sources.forecastSwitch, opts);
 
   // last-status: per-car and per-charger scalars plus site-wide sections.
   // vehicles[].state duplicates rivianState/teslaState, so it is not repeated.
