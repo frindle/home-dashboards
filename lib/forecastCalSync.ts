@@ -7,6 +7,8 @@ import {
   buildIcs, dateOfUid, decideWrites, findEdits, signature, summaryFor, UID_PREFIX, uidFor,
   type ForecastDayIn, type ManualNeed, type RemoteEvent, type SyncState,
 } from './forecastCalEvents.ts';
+import { codeErrorName, reportFailure } from './escalationReport.ts';
+import { shapeHtml } from './escalate.ts';
 
 export interface FetchRes { ok: boolean; status: number; text(): Promise<string>; headers: { get(name: string): string | null } }
 export type FetchLike = (url: string, init: { method: string; headers: Record<string, string>; body?: string; signal: AbortSignal }) => Promise<FetchRes>;
@@ -105,7 +107,10 @@ export async function listRemote(coll: string, cfg: CalConfig, fetchImpl: FetchL
   const res = await fetchImpl(coll, { method: 'REPORT', headers: { ...cfg.auth, Depth: '1', 'Content-Type': 'application/xml; charset=utf-8' }, body, signal: AbortSignal.timeout(15_000) });
   if (!res.ok) return null;
   const out = new Map<string, RemoteEvent>();
-  for (const r of responses(await res.text())) {
+  const text = await res.text();
+  // A 2xx answer that is not a WebDAV multistatus document means the server's reply changed shape.
+  if (!/<(?:\w+:)?multistatus[\s>]/.test(text)) reportFailure('calendar-fetch', 'schema', 'report-not-multistatus', shapeHtml(text), { step: 'list-remote' });
+  for (const r of responses(text)) {
     const href = tag(r, 'href'), etag = tag(r, 'getetag'), data = tag(r, 'calendar-data');
     if (!href || !data) continue;
     const p = props(unxml(data));
@@ -126,6 +131,7 @@ export async function syncForecastCalendar(deps: SyncDeps): Promise<SyncResult> 
   const r: SyncResult = { status: 'off', created: 0, updated: 0, edits: 0, conflicts: 0, errors: 0 };
   const cfg = forecastCalConfig(deps.env);
   if (!cfg) return r;
+  let step = 'read-state';
   try {
     const state = await deps.readState();
     let coll = cfg.collection ?? state.collection ?? null;
@@ -134,6 +140,7 @@ export async function syncForecastCalendar(deps: SyncDeps): Promise<SyncResult> 
       if (!coll) { console.error('[forecast-cal] calendar not found'); return { ...r, status: 'error', errors: 1 }; }
       state.collection = coll;
     }
+    step = 'list-remote';
     const remote = await listRemote(coll, cfg, deps.fetchImpl, deps.nowMs);
     if (!remote) {
       if (!cfg.collection) delete state.collection;   // a moved or renamed calendar is found again next time
@@ -141,7 +148,9 @@ export async function syncForecastCalendar(deps: SyncDeps): Promise<SyncResult> 
       console.error('[forecast-cal] read failed');
       return { ...r, status: 'error', errors: 1 };
     }
+    step = 'plan';
     let want = await deps.buildWant();
+    step = 'edits';
     const edits = findEdits({ want, remote, state, listed: true });
     r.edits = edits.length;
     if (edits.length) {
@@ -151,6 +160,7 @@ export async function syncForecastCalendar(deps: SyncDeps): Promise<SyncResult> 
         want = await deps.buildWant();   // the plan now reads the new need
       }
     }
+    step = 'write';
     const actions = decideWrites({ want, remote, state, edits, listed: true });
     for (const a of actions) {
       const ics = buildIcs(a.day, deps.nowMs, a.note);
@@ -171,6 +181,8 @@ export async function syncForecastCalendar(deps: SyncDeps): Promise<SyncResult> 
     return { ...r, status: r.errors ? 'error' : 'ok' };
   } catch (e) {
     console.error('[forecast-cal] failed:', e instanceof Error ? e.name : 'error');
+    const name = codeErrorName(e);   // network errors and timeouts are not code failures
+    if (name) reportFailure('calendar-fetch', 'logic', `${name.toLowerCase()}-in-sync`, `step: ${step}\nerror: ${name}\n`, { step, error: name });
     return { ...r, status: 'error', errors: r.errors + 1 };
   }
 }

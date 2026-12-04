@@ -5,6 +5,8 @@
 // into anything: the file parser picks the handful of columns it needs by
 // header name and discards every other cell as the row goes by.
 import { createCsvParser, type CsvParser } from './csv.ts';
+import { reportFailure } from './escalationReport.ts';
+import { shapeText } from './escalate.ts';
 import { pacificFields, pacificToMs, parseTimestamp } from './pacificTime.ts';
 
 export const INTERVAL_MEASUREMENT = 'nve_interval';
@@ -34,6 +36,12 @@ export function createAccumulator(): NveAccumulator {
 
 type Kind = 'interval' | 'demand';
 
+const HEADER_WORDS = new Set('channelnumber starttime endtime intervallength usage value read type readingstatuscode units unit'.split(' '));
+// Reports an unreadable header by its known column words only; every other word is masked.
+function reportHeader(signal: string, f: string[]): void {
+  reportFailure('nve-import', 'schema', signal, shapeText(f.join(' '), HEADER_WORDS), { columns: String(Math.min(f.length, 99)) });
+}
+
 // One parser per file. Feed chunks of text, call end(); rows land in `acc`.
 export function createNveFileParser(acc: NveAccumulator): CsvParser {
   let kind: Kind | null = null;
@@ -51,9 +59,10 @@ export function createNveFileParser(acc: NveAccumulator): CsvParser {
       } else if (iCh >= 0 && iStart >= 0 && h.indexOf('value') >= 0) {
         kind = 'demand'; iVal = h.indexOf('value'); iStatus = h.indexOf('readingstatuscode');
       } else {
+        reportHeader('header-not-recognised', f);
         throw new Error('not an NV Energy interval or demand file (header not recognised)');
       }
-      if (iStatus < 0) throw new Error('status column (Read Type / readingStatusCode) not found');
+      if (iStatus < 0) { reportHeader('status-column-missing', f); throw new Error('status column (Read Type / readingStatusCode) not found'); }
       acc.files[kind]++;
       return;
     }
