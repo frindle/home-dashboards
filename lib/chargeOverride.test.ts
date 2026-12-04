@@ -104,6 +104,23 @@ test('overridePlan: SoC above the target pays for driving before the deadline', 
   assert.equal(full.amps, 6);
 });
 
+test('overridePlan: no window left before a later departure is reachable when SoC already covers it', () => {
+  // The 08:15 check: window over, departure 11:37 the same morning, SoC 48.1% against 46.6%.
+  const o = { targetPct: 46.6, byMs: at('2026-12-03T11:37:00-08:00') };
+  const p = overridePlan({ ...trip, override: o, nowMs: at('2026-12-03T08:13:00-08:00'), socPct: 48.1 })!;
+  assert.equal(p.windows, 0);
+  assert.equal(p.needKwh, 0);
+  assert.equal(p.feasible, true);
+  assert.equal(p.reachablePct, 46.6);
+  assert.equal(p.amps, 8);
+  // Exactly at the target: still nothing to add.
+  assert.equal(overridePlan({ ...trip, override: o, nowMs: at('2026-12-03T08:13:00-08:00'), socPct: 46.6 })!.feasible, true);
+  // Below it with no window left: unreachable, and it reaches only the SoC it has.
+  const short = overridePlan({ ...trip, override: o, nowMs: at('2026-12-03T08:13:00-08:00'), socPct: 40 })!;
+  assert.equal(short.feasible, false);
+  assert.equal(short.reachablePct, 40);
+});
+
 test('overridePlan: each day counts its own use, and amps do not climb through the window', () => {
   const first = overridePlan({ ...trip, dayKwh: useByWeekday, nowMs: at('2026-11-13T23:13:00-08:00'), socPct: 44.1 })!;
   // Friday's last 47 minutes, Saturday's work day, Sunday off
