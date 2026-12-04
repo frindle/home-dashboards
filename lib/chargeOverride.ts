@@ -117,7 +117,8 @@ export function overridePlan(p: OverridePlanInput): OverridePlan | null {
   const gapKwh = ((o.targetPct - soc) / 100) * p.packKwh / CHARGE_EFFICIENCY;
   const needKwh = Math.max(0, gapKwh + driveKwh);
   const kwhPerAmp = (CHARGE_VOLTS * hours) / 1000;
-  const raw = kwhPerAmp > 0 ? Math.ceil(needKwh / kwhPerAmp / 2) * 2 : Infinity;
+  // Nothing to add is reachable even with no window left (a morning check before a later departure).
+  const raw = needKwh <= 0 ? 0 : kwhPerAmp > 0 ? Math.ceil(needKwh / kwhPerAmp / 2) * 2 : Infinity;
   const feasible = raw <= p.maxAmps;
   const amps = Math.min(p.maxAmps, Math.max(p.minAmps, Number.isFinite(raw) ? raw : p.maxAmps));
   const reachablePct = feasible
