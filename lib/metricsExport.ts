@@ -220,6 +220,15 @@ function fieldValue(v: FieldValue): string {
 
 // One line, no timestamp (Telegraf stamps collection time). Returns null when
 // there are no fields.
+// Telegraf adds source/host/url tags; a field with the same name would clash
+// with them in Flux, so a top-level "source" field is written as data_source.
+function renameClashing(fields: Map<string, FieldValue>): Map<string, FieldValue> {
+  if (!fields.has('source')) return fields;
+  const out = new Map<string, FieldValue>();
+  for (const [k, v] of fields) out.set(k === 'source' ? 'data_source' : k, v);
+  return out;
+}
+
 export function lineProtocol(
   measurement: string,
   tags: Record<string, string>,
@@ -231,7 +240,7 @@ export function lineProtocol(
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
     .map(([k, v]) => `,${escTag(k)}=${escTag(v)}`)
     .join('');
-  const fieldPart = [...fields.entries()].map(([k, v]) => `${escTag(k)}=${fieldValue(v)}`).join(',');
+  const fieldPart = [...renameClashing(fields).entries()].map(([k, v]) => `${escTag(k)}=${fieldValue(v)}`).join(',');
   return `${escMeasurement(measurement)}${tagPart} ${fieldPart}`;
 }
 

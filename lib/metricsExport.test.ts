@@ -158,6 +158,13 @@ test('extra sources: positions, places and identity are dropped, scalars kept', 
   assert.ok(!/cell|8928308|latitude|gnss|blob/.test(out));
 });
 
+test('a field named source is renamed so it cannot clash with the source tag', () => {
+  const out = buildInfluxLines(SOURCES, OPTS);
+  const l = out.split('\n').find((x) => x.startsWith('ev_raw_tesla_state'))!;
+  assert.match(l, /data_source="telemetry"/);
+  assert.ok(!/[ ,]source=/.test(l));
+});
+
 test('cold cache gives an empty body (route answers 204)', () => {
   assert.equal(buildInfluxLines({ rivianRaw: null, rivianState: null, teslaState: null, parallax: null, lastStatus: null }, OPTS), '');
   assert.equal(buildInfluxLines({}, OPTS), '');
