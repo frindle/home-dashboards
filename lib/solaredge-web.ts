@@ -1,4 +1,5 @@
 import { readConfig } from './config';
+import { parseEnergyBody } from './solaredgeFeed.ts';
 
 // Fallback data source for SolarEdge when Modbus/TCP (lib/solaredge.ts) isn't
 // set up — logs into monitoring.solaredge.com with the portal username/password
@@ -77,32 +78,7 @@ export async function readSolarWebLive(): Promise<SolarWebLive> {
   applySetCookies(cookies, res);
   if (!res.ok) throw new Error(`SolarEdge web energy fetch failed: ${res.status}`);
 
-  // Response body is a JS object literal, not strict JSON — same quoting
-  // fixup the upstream python client uses.
-  const text = (await res.text())
-    .replace(/'/g, '"')
-    .replace(/timeUnit:/g, '"timeUnit":')
-    .replace(/fieldData:/g, '"fieldData":')
-    .replace(/fieldDataArray:/g, '"fieldDataArray":')
-    .replace(/reportersData:/g, '"reportersData":')
-    .replace(/key:/g, '"key":')
-    .replace(/value:/g, '"value":');
-  const parsed = JSON.parse(text) as {
-    reportersData: Record<string, Record<string, Array<{ key: number; value: string }>>>;
-  };
+  const { acPowerW, dailyKwh } = parseEnergyBody(await res.text());
 
-  // Keys are chronologically ordered 15-min bucket timestamps; each value is
-  // a per-module Wh reading for that bucket. Sum modules per bucket, sum
-  // buckets for the day, use the last bucket as the current-power estimate.
-  const bucketsWh = Object.values(parsed.reportersData).map(
-    d => Object.values(d).flat().reduce((sum, e) => sum + Number(e.value), 0),
-  );
-  const dailyWh = bucketsWh.reduce((sum, wh) => sum + wh, 0);
-  const lastWh = bucketsWh[bucketsWh.length - 1] ?? 0;
-
-  return {
-    acPowerW: Math.round(lastWh * 4), // Wh in a 15-min bucket → avg W
-    dailyKwh: dailyWh / 1000,
-    fetchedAt: new Date().toISOString(),
-  };
+  return { acPowerW, dailyKwh, fetchedAt: new Date().toISOString() };
 }
