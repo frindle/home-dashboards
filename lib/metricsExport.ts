@@ -91,6 +91,8 @@ export function readRawSources(
 ): Record<string, unknown> {
   const sources: Record<string, unknown> = {};
   for (const [name, file] of Object.entries(files)) {
+    // `file` comes from the constant maps above, never from request input.
+    // nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal
     sources[name] = readJson(join(dir, file));
   }
   return sources;
