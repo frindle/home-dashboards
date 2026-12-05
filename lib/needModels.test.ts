@@ -5,7 +5,7 @@ import {
   buildNeedData, coverageOk, curveValue, ewmaNeed, fitTempCurve, liveNeed, workDayMean, miPerPctAt, modelA, modelB, offDayNeed, overridesFromPass1, planNeed, refitDateFor,
   ruleFromShorts, simulate, tempNeed, walkDates, windowHoursFor, type DailyUse, type DriveIn,
 } from './needModels.ts';
-import { ampsFor, nightPlan } from './chargePlan.ts';
+import { ampsFor, nightPlan, PLAN_SHORT_TOLERANCE_PCT } from './chargePlan.ts';
 
 const d0 = Date.UTC(2026, 5, 1);
 const date = (i: number) => new Date(d0 + i * 86_400_000).toISOString().slice(0, 10);
@@ -203,8 +203,10 @@ test('simulate live mode follows nightPlan (reach target; the car runs the windo
   assert.ok(Math.abs(live[1].morning - plan(live[0].arrival, live[1].need).endPct!) < 1e-9);
   // a big need fills to the car's 70% limit, hot day or not
   const s2 = simulate(data, () => ({ pct: 40 }), { limit: 70, floor: 25, mode: 'live' });
-  assert.ok(Math.abs(s2[0].morning - 70) < 1e-9);
-  assert.ok(Math.abs(s2[1].morning - 70) < 1e-9);
+  // (the reach is 25 + 40 x 1.1 = 69: the plan may take the lower 2A step when that ends within
+  // PLAN_SHORT_TOLERANCE_PCT of it, so the second morning can end a little under)
+  assert.ok(s2[0].morning <= 70 + 1e-9 && s2[0].morning >= 69 - PLAN_SHORT_TOLERANCE_PCT - 1e-9);
+  assert.ok(s2[1].morning <= 70 + 1e-9 && s2[1].morning >= 69 - PLAN_SHORT_TOLERANCE_PCT - 1e-9);
   const s3 = simulate(data, () => ({ pct: 5 }), { limit: 70, floor: 25, mode: 'live' });
   // pct 5: reach 30.5; from 25 the need is 5.5% -> 8A minimum (Rivian's floor), 8h at 1.92 kW puts in 10.67% -> 35.67
   assert.ok(Math.abs(s3[0].morning - (25 + (8 * 240 * 8) / 1000 / 1.44)) < 1e-9);

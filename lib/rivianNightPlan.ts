@@ -35,6 +35,7 @@ export interface RivianCachedState extends PlanState {
   lat?: number | null;
   lon?: number | null;
   isCharging?: boolean | null;
+  fetchedAt?: number | null;   // when the cache file was last refreshed from the car (ms)
   batteryCapacityKwh?: number | null;
   gearStatus?: string;
   powerState?: string;
@@ -75,7 +76,8 @@ export async function readRivianCachedState(): Promise<RivianCachedState | null>
   const path = join(process.env.KEYS_DIR ?? join(process.cwd(), 'keys'), 'rivian-state.json');
   if (!existsSync(path)) return null;
   try {
-    return (JSON.parse(await readFile(path, 'utf-8')) as { state?: RivianCachedState }).state ?? null;
+    const c = JSON.parse(await readFile(path, 'utf-8')) as { state?: RivianCachedState; fetchedAt?: number };
+    return c.state ? { ...c.state, fetchedAt: typeof c.fetchedAt === 'number' ? c.fetchedAt : null } : null;
   } catch {
     return null;
   }
@@ -152,6 +154,7 @@ async function needFromDailyUse(
 
 export interface RivianPlanRun {
   built: BuiltPlan | null;
+  builtReal: BuiltPlan | null;        // the same plan from the car's real SoC (no estimate off it)
   est: NeedEstimate | null;
   state: RivianCachedState | null;
   shifts: Shift[];
@@ -244,12 +247,14 @@ export async function rivianNightPlan(
   const peakNights = await peakNightsNow(nowMs, workDays, forecastHighF, opts.forecastTemps ?? [], houseSince);
   const typedUse = await typedUseOf(nowMs, nextUseDay(nowMs), forecastHighF, opts.forecastTemps ?? []);
   const driven = await drivenNow(nowMs, state, carCharges);
-  const built = buildRivianPlan({
+  const planInput = {
     nowMs, est, shifts, workDays, state, kwhPerPct, floorPct: floor.arrivalFloorPct, margin: floor.arrivalDriveMargin,
     forecastHighF, minAmps: RIVIAN_MIN_AMPS, maxAmps: RIVIAN_MAX_AMPS,
     useOverride: needRaw ? { work: needRaw.work, off: needRaw.off } : null,
     workFloorPct: commuteFloor?.pct ?? null,
     peakNights, typedUse, drivenPct: driven.pct,
-  });
-  return { built, est, state, shifts, workDays, timeOffDays: cal?.timeOffDays ?? new Set(), calendar: cal ? { workDays: cal.workDays, shifts: cal.shifts } : null, kwhPerPct, forecastHighF, need7, commuteFloor, peakNights, typedUse, houseSince, midDrive: driven.midDrive, openDrive: driven.open };
+  };
+  const built = buildRivianPlan(planInput);
+  const builtReal = buildRivianPlan({ ...planInput, useRealSoc: true });
+  return { built, builtReal, est, state, shifts, workDays, timeOffDays: cal?.timeOffDays ?? new Set(), calendar: cal ? { workDays: cal.workDays, shifts: cal.shifts } : null, kwhPerPct, forecastHighF, need7, commuteFloor, peakNights, typedUse, houseSince, midDrive: driven.midDrive, openDrive: driven.open };
 }

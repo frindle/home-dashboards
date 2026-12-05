@@ -4,7 +4,7 @@
 import { existsSync } from 'fs';
 import { readFile, rename, writeFile } from 'fs/promises';
 import { join } from 'path';
-import type { SlotsDone } from '@/lib/rivianSchedule';
+import type { SlotsDone, WriteBasis } from '@/lib/rivianSchedule';
 
 export interface PlanStore {
   sent: Record<string, number>;                       // alert key -> sent at (ms)
@@ -12,6 +12,9 @@ export interface PlanStore {
   target: { day: number; pct: number } | null;        // SoC the coming morning should reach
   lateSeen: number | null;                            // serve day the car was found not charging at start + 15
   replanned: number | null;                           // serve day the late-start replan ran
+  homeRewritten: number | null;                       // serve day rewritten once with the real SoC at home
+  // What the last daily-plan slot left on the car (null: not a plain plan; absent: written before this was kept).
+  basis?: WriteBasis | null;
   forecast: { day: number; highF: number | null; temps?: Array<{ ms: number; tempF: number }> } | null;
   conflictOpenDay: number | null;
   // The serve night's room under the forecast peak, fetched once per serve day (atMs: an unknown
@@ -26,7 +29,7 @@ export interface PlanStore {
 }
 
 export const emptyStore = (): PlanStore => ({
-  sent: {}, done: {}, target: null, lateSeen: null, replanned: null, forecast: null, conflictOpenDay: null,
+  sent: {}, done: {}, target: null, lateSeen: null, replanned: null, homeRewritten: null, forecast: null, conflictOpenDay: null,
   serveRoom: null, holdRejectedServe: null, planned: {}, scoreDay: null, driftWeek: null, switchKey: null,
 });
 
