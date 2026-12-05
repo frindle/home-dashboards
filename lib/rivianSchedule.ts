@@ -16,7 +16,7 @@
 // entry.
 import type { RivianChargingSchedule } from './rivian.ts';
 import type { ChargeWindow } from './chargeOverride.ts';
-import { ampsForNeed, localDayNumber } from './chargePlan.ts';
+import { ampsForNeed, localDayNumber, dayTimeMs } from './chargePlan.ts';
 import { KW_PER_AMP } from './peakPlan.ts';
 
 export const EV_WINDOW: ChargeWindow = { startMin: 0, durationMin: 8 * 60 };
@@ -160,14 +160,20 @@ export function lateStartStep(p: LateStartInput): LateStartStep {
 // At-home rewrite. A write slot (usually the 23:00 update) can run while the car is still driving
 // home, so the plan starts from an estimated SoC (the real one minus the drive left). Once the car
 // is home and its SoC is fresh, the amps are recomputed once from the real SoC and written, raise
-// or lower. It runs from the update slot's hours to 08:00, once per serve day (store.homeRewritten).
+// or lower. It runs only from the update slot's hours until the charge window opens (EV_WINDOW
+// start, midnight), once per serve day (store.homeRewritten). Once the window is open it never
+// writes: tonight's charging is already raising the SoC while the plan still assumes the whole
+// window, so a rewrite then would talk the plan down mid-charge (the plan is frozen in the window).
+// The day is marked done (done: true) as soon as the rewrite was evaluated from a fresh real SoC
+// with the car home and plugged in, whether or not it wrote, so a later poll cannot lower it.
 //
 // Who wins: an override, a trip target, forecast-off fill, a hold or no-need night, an open or
 // just-fixed shift conflict, and the late-start replan (once the car was seen not charging at the
 // planned start, the replan owns the night) all keep their paths and this stays out. decideAmps
 // output other than "no write" also wins on the same poll. The rewrite only ever runs from the
-// plan's own basis (the amps the slot wrote), so the conflict-fixed raise, which uses the same
-// plan from the real SoC in the window, never disagrees with it.
+// plan's own basis (the amps the slot wrote). If the car's amps differ from that basis, another
+// writer (a conflict-fix raise, an override) changed them after the slot; that writer wins, the
+// rewrite never overwrites it (it is newer and was made for a reason this plan does not know).
 export const HOME_REWRITE_STALE_MS = 20 * 60_000;   // the car's SoC must be this fresh
 
 export interface WriteBasis {
@@ -193,6 +199,7 @@ export interface HomeRewriteInput {
   lateSeenDay: number | null;     // serve day the car was found not charging at the start
   replannedDay: number | null;    // serve day the late-start replan ran
   atHome: boolean | null;
+  pluggedIn: boolean | null;      // the car's own plugged-in flag (same signal as the arrival alerts)
   midDrive: boolean;
   stateAgeMs: number | null;      // age of the cached car state; null = unknown
   realSocAmps: number | null;     // the plain plan's amps from the real SoC
@@ -200,21 +207,21 @@ export interface HomeRewriteInput {
   carHold: boolean;               // the car's schedule is the one-minute hold
 }
 
-export interface HomeRewriteStep { amps: number | null; reason: string }
+export interface HomeRewriteStep { amps: number | null; reason: string; done?: boolean }
 
 export function homeRewriteStep(p: HomeRewriteInput): HomeRewriteStep {
-  const no = (reason: string): HomeRewriteStep => ({ amps: null, reason });
+  const no = (reason: string, done = false): HomeRewriteStep => ({ amps: null, reason, done });
   if (!p.controlEnabled) return no('writing off');
   if (p.forecastOff) return no('forecast off');
   if (p.overrideActive) return no('override or trip target');
   if (p.noNeedOrHold || p.carHold) return no('no-need or hold night');
   if (p.conflict) return no('shift conflict');
   if (p.serveDay === null) return no('no plan');
-  const d = new Date(p.nowMs);
-  const today = localDayNumber(p.nowMs);
-  if (!(d.getHours() >= 23 || d.getHours() < 8)) return no('outside 23:00-08:00');
-  // The update slot of the serve day's eve must be done: today after 23:00, yesterday before 08:00.
-  const eve = d.getHours() < 8 ? today - 1 : today;
+  // Between the update slot and the window start only: today from 23:00, and before the window
+  // opens. Inside the window (or after) the plan is frozen.
+  const eve = p.serveDay - 1;   // the serve day's eve
+  if (p.nowMs < dayTimeMs(eve, 23, 0)) return no('before the update slot hours');
+  if (p.nowMs >= dayTimeMs(p.serveDay, 0, 0) + EV_WINDOW.startMin * 60_000) return no('charge window open, plan frozen');
   if (p.basis === undefined) {
     if (p.updateDoneDay !== eve) return no('update slot not done');
   } else {
@@ -224,10 +231,13 @@ export function homeRewriteStep(p: HomeRewriteInput): HomeRewriteStep {
   if (p.rewrittenDay === p.serveDay) return no('already rewritten');
   if (p.lateSeenDay === p.serveDay || p.replannedDay === p.serveDay) return no('late-start replan owns the night');
   if (p.atHome !== true || p.midDrive) return no('car not home');
+  if (p.pluggedIn !== true) return no('car not plugged in');
   if (p.stateAgeMs === null || p.stateAgeMs > HOME_REWRITE_STALE_MS) return no('SoC stale');
   if (p.realSocAmps === null || p.carAmps === null) return no('no plan or no schedule');
-  if (p.realSocAmps === p.carAmps) return no('amps unchanged');
-  return { amps: p.realSocAmps, reason: 'home rewrite, real SoC' };
+  // Evaluated with a real, fresh SoC, home and plugged in: from here the day is done either way.
+  if (p.basis && p.carAmps !== p.basis.amps) return no('car amps changed since the slot (another writer wins)', true);
+  if (p.realSocAmps === p.carAmps) return no('amps unchanged', true);
+  return { amps: p.realSocAmps, reason: 'home rewrite, real SoC', done: true };
 }
 
 export function decideAmps(p: {

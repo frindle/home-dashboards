@@ -361,10 +361,15 @@ async function runOnce(now: number, arrived = false): Promise<RivianChargeStatus
       noNeedOrHold: !!status.noNeed || !!status.hold, conflict: status.conflict || fixed,
       serveDay: built?.serveDay ?? null, basis: store.basis, updateDoneDay: store.done.update ?? null,
       rewrittenDay: store.homeRewritten, lateSeenDay: store.lateSeen, replannedDay: store.replanned,
-      atHome: atHomeOf(run), midDrive: run.midDrive, stateAgeMs: stateAge,
+      atHome: atHomeOf(run), pluggedIn: run.state?.isPluggedIn ?? null, midDrive: run.midDrive, stateAgeMs: stateAge,
       realSocAmps: realPlan?.socUsed != null ? realPlan.result.plan.amps : null,
       carAmps: cur ? cur.amperage : null, carHold: status.hold,
     }) : null;
+    // Evaluated from a real fresh SoC, home and plugged in, but nothing to write: the day is done.
+    if (rewrite?.done && rewrite.amps === null && built) {
+      store.homeRewritten = built.serveDay;
+      console.log(`[rivian-charge] home rewrite done without a write: ${rewrite.reason}`);
+    }
     status.decision = rewrite && rewrite.amps !== null ? { amps: rewrite.amps, reason: rewrite.reason } : decided;
     const amps = status.decision.amps;
     const holdIt = !!status.decision.hold;

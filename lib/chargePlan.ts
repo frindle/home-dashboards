@@ -618,13 +618,15 @@ export function offNightWithoutPeak(
     return plan.needPct > 1e-9 ? plan : { ...plan, offSkip: true };
   }
   const totalPct = Math.max(plan.totalPct, bankPct);
-  const amps = ampsForNeed(totalPct * kwhPerPct, hours, minAmps, maxAmps);
+  const amps = planAmpsForNeed(totalPct * kwhPerPct, hours, minAmps, maxAmps, kwhPerPct);
   return {
     ...plan, totalPct, bufferPct: Math.max(0, totalPct - plan.needPct), targetPct: soc + totalPct, kwh: totalPct * kwhPerPct, amps,
     endPct: amps === null ? soc : Math.max(soc, Math.min(limit, soc + (amps * (CHARGE_VOLTS / 1000) * hours) / kwhPerPct)),
   };
 }
 
+// The 0.5-point shortfall tolerance (planAmpsForNeed) does not apply when the peak planner is on:
+// its shortfall cost picks the higher step.
 // Tonight's plan with the demand planner's amps. It never goes below what tonight's own need
 // takes; a night that needs no charge still holds the minimum on the schedule (a disabled
 // schedule would charge at once) and says no need to plug in. The target becomes the lowest
