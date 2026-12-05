@@ -157,6 +157,79 @@ export function lateStartStep(p: LateStartInput): LateStartStep {
   return { ...none, replanAmps: ampsForNeed(remainingPct * p.kwhPerPct, hoursLeft, p.minAmps, p.maxAmps) };
 }
 
+// At-home rewrite. A write slot (usually the 23:00 update) can run while the car is still driving
+// home, so the plan starts from an estimated SoC (the real one minus the drive left). Once the car
+// is home and its SoC is fresh, the amps are recomputed once from the real SoC and written, raise
+// or lower. It runs from the update slot's hours to 08:00, once per serve day (store.homeRewritten).
+//
+// Who wins: an override, a trip target, forecast-off fill, a hold or no-need night, an open or
+// just-fixed shift conflict, and the late-start replan (once the car was seen not charging at the
+// planned start, the replan owns the night) all keep their paths and this stays out. decideAmps
+// output other than "no write" also wins on the same poll. The rewrite only ever runs from the
+// plan's own basis (the amps the slot wrote), so the conflict-fixed raise, which uses the same
+// plan from the real SoC in the window, never disagrees with it.
+export const HOME_REWRITE_STALE_MS = 20 * 60_000;   // the car's SoC must be this fresh
+
+export interface WriteBasis {
+  serveDay: number;
+  slot: Slot;
+  amps: number;           // the plain daily-plan amps the slot left on the car
+  estimated: boolean;     // the SoC was an estimate (car away or driving, or the drive left taken off)
+}
+
+export interface HomeRewriteInput {
+  nowMs: number;
+  controlEnabled: boolean;
+  forecastOff: boolean;
+  overrideActive: boolean;        // stored override or trip target
+  noNeedOrHold: boolean;          // no-need night or hold: not a plain daily plan
+  conflict: boolean;              // a shift conflict is open or was just fixed
+  serveDay: number | null;
+  // undefined: written before the basis was kept (a deploy mid-night); the update slot's day is
+  // then taken from updateDoneDay and the SoC counted as possibly estimated.
+  basis: WriteBasis | null | undefined;
+  updateDoneDay: number | null;
+  rewrittenDay: number | null;    // serve day already rewritten
+  lateSeenDay: number | null;     // serve day the car was found not charging at the start
+  replannedDay: number | null;    // serve day the late-start replan ran
+  atHome: boolean | null;
+  midDrive: boolean;
+  stateAgeMs: number | null;      // age of the cached car state; null = unknown
+  realSocAmps: number | null;     // the plain plan's amps from the real SoC
+  carAmps: number | null;         // amps on the car's schedule now
+  carHold: boolean;               // the car's schedule is the one-minute hold
+}
+
+export interface HomeRewriteStep { amps: number | null; reason: string }
+
+export function homeRewriteStep(p: HomeRewriteInput): HomeRewriteStep {
+  const no = (reason: string): HomeRewriteStep => ({ amps: null, reason });
+  if (!p.controlEnabled) return no('writing off');
+  if (p.forecastOff) return no('forecast off');
+  if (p.overrideActive) return no('override or trip target');
+  if (p.noNeedOrHold || p.carHold) return no('no-need or hold night');
+  if (p.conflict) return no('shift conflict');
+  if (p.serveDay === null) return no('no plan');
+  const d = new Date(p.nowMs);
+  const today = localDayNumber(p.nowMs);
+  if (!(d.getHours() >= 23 || d.getHours() < 8)) return no('outside 23:00-08:00');
+  // The update slot of the serve day's eve must be done: today after 23:00, yesterday before 08:00.
+  const eve = d.getHours() < 8 ? today - 1 : today;
+  if (p.basis === undefined) {
+    if (p.updateDoneDay !== eve) return no('update slot not done');
+  } else {
+    if (!p.basis || p.basis.serveDay !== p.serveDay || p.basis.slot !== 'update' || p.updateDoneDay !== eve) return no('update slot not done');
+    if (!p.basis.estimated) return no('real SoC already used');
+  }
+  if (p.rewrittenDay === p.serveDay) return no('already rewritten');
+  if (p.lateSeenDay === p.serveDay || p.replannedDay === p.serveDay) return no('late-start replan owns the night');
+  if (p.atHome !== true || p.midDrive) return no('car not home');
+  if (p.stateAgeMs === null || p.stateAgeMs > HOME_REWRITE_STALE_MS) return no('SoC stale');
+  if (p.realSocAmps === null || p.carAmps === null) return no('no plan or no schedule');
+  if (p.realSocAmps === p.carAmps) return no('amps unchanged');
+  return { amps: p.realSocAmps, reason: 'home rewrite, real SoC' };
+}
+
 export function decideAmps(p: {
   nowMs: number;
   current: RivianChargingSchedule | null;

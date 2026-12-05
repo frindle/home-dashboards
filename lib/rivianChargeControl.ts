@@ -24,8 +24,8 @@ import { dayKwhFromDays, overridePlan, type ChargeOverride, type OverridePlan } 
 import { fillTarget, forecastOff, readForecastSwitch, switchKey } from '@/lib/forecastSwitch';
 import { readOverride, writeOverride, type StoredOverride } from '@/lib/rivianOverrideStore';
 import {
-  decideAmps, EV_WINDOW, HOLD_DURATION_MIN, lateStartStep, listInShape, managedIndex, noNeedFits, NO_NEED_ROOM_QUANTILE_INDEX, scheduleWithAmps, writeSlot,
-  type AmpsDecision, type Slot,
+  decideAmps, EV_WINDOW, HOLD_DURATION_MIN, homeRewriteStep, lateStartStep, listInShape, managedIndex, noNeedFits, NO_NEED_ROOM_QUANTILE_INDEX, scheduleWithAmps, writeSlot,
+  type AmpsDecision, type Slot, type WriteBasis,
 } from '@/lib/rivianSchedule';
 import { fetchRivianChargingSchedules, setRivianChargingSchedules } from '@/lib/rivian';
 import { runScorer } from '@/lib/planScoreRun';
@@ -58,6 +58,7 @@ export interface RivianChargeStatus {
   car: { amperage: number; startTime: number; duration: number; enabled: boolean } | null;
   decision: AmpsDecision | null;
   wrote: number | null;   // amps written this run
+  homeRewriteAmps: number | null;   // amps written this run by the at-home rewrite (real SoC after an estimated write)
   hold: boolean;          // the car is (or this run wrote it) on the one-minute hold
   noNeed: { roomKw: number | null; hold: boolean } | null;   // no-need night: p30 room and the choice
   pluggedIn: boolean | null;
@@ -116,7 +117,7 @@ async function runOnce(now: number, arrived = false): Promise<RivianChargeStatus
   const status: RivianChargeStatus = {
     atMs: now, dailyNeedKwh: null, need: null, need7: null, daily: null, night: null, conflict: false, slot: null,
     override: null, overridePlan: null, controlEnabled: process.env.RIVIAN_SCHEDULE_CONTROL === '1',
-    car: null, decision: null, wrote: null, hold: false, noNeed: null, pluggedIn: null, kwhPerPct: null, error: null,
+    car: null, decision: null, wrote: null, homeRewriteAmps: null, hold: false, noNeed: null, pluggedIn: null, kwhPerPct: null, error: null,
     forecastOff: false, fill: null,
   };
   try {
@@ -342,7 +343,7 @@ async function runOnce(now: number, arrived = false): Promise<RivianChargeStatus
       status.hold = cur.duration === HOLD_DURATION_MIN;
     }
     const op = status.overridePlan;
-    status.decision = decideAmps({
+    const decided = decideAmps({
       nowMs: now, current: cur, slot,
       dailyAmps,
       overrideAmps: op && op.windows > 0 ? op.amps : null,
@@ -350,6 +351,21 @@ async function runOnce(now: number, arrived = false): Promise<RivianChargeStatus
       noNeed: status.noNeed ? { fits: noNeedFits_, minAmps: RIVIAN_MIN_AMPS } : undefined,
       holdLiftAmps: plug.needed === true ? Math.max(dailyAmps ?? 0, RIVIAN_MIN_AMPS) : null,
     });
+    // The slot may have run on an estimated SoC (the car still driving home): write once more from
+    // the real SoC when the car is home. Any write decideAmps already wants (override raise,
+    // late-start replan, conflict fix) wins this poll; see homeRewriteStep for the rest.
+    const realPlan = run.builtReal;
+    const stateAge = typeof run.state?.fetchedAt === 'number' ? now - run.state.fetchedAt : null;
+    const rewrite = decided.amps === null ? homeRewriteStep({
+      nowMs: now, controlEnabled: status.controlEnabled, forecastOff: off, overrideActive: !!activeOverride,
+      noNeedOrHold: !!status.noNeed || !!status.hold, conflict: status.conflict || fixed,
+      serveDay: built?.serveDay ?? null, basis: store.basis, updateDoneDay: store.done.update ?? null,
+      rewrittenDay: store.homeRewritten, lateSeenDay: store.lateSeen, replannedDay: store.replanned,
+      atHome: atHomeOf(run), midDrive: run.midDrive, stateAgeMs: stateAge,
+      realSocAmps: realPlan?.socUsed != null ? realPlan.result.plan.amps : null,
+      carAmps: cur ? cur.amperage : null, carHold: status.hold,
+    }) : null;
+    status.decision = rewrite && rewrite.amps !== null ? { amps: rewrite.amps, reason: rewrite.reason } : decided;
     const amps = status.decision.amps;
     const holdIt = !!status.decision.hold;
     const next = amps === null ? null : scheduleWithAmps(list, amps, holdIt);
@@ -373,6 +389,13 @@ async function runOnce(now: number, arrived = false): Promise<RivianChargeStatus
         status.car = { amperage: amps, startTime: EV_WINDOW.startMin, duration: held ? HOLD_DURATION_MIN : EV_WINDOW.durationMin, enabled: true };
         slotSettled = true;
         if (status.decision.reason === 'late-start replan' && built) store.replanned = built.serveDay;
+        if (rewrite && rewrite.amps !== null && built) {
+          store.homeRewritten = built.serveDay;
+          status.homeRewriteAmps = amps;
+          const f = (x: number | null | undefined) => (typeof x === 'number' ? Math.round(x * 10) / 10 : 'n/a');
+          console.log(`[rivian-charge] plan soc: real ${f(run.state?.chargePercent)}, was planned from ${f(built.socUsed)}`
+            + ` -> plan from ${f(realPlan?.socUsed)}, amps ${amps} (home rewrite, was ${cur?.amperage ?? 'n/a'}A)`);
+        }
         console.log(held
           ? `[rivian-charge] schedule held: ${amps}A for 1 minute at 00:00 every day, no charge tonight (${status.decision.reason})`
           : `[rivian-charge] schedule set to ${amps}A 00:00-08:00 every day (${status.decision.reason})`);
@@ -381,7 +404,15 @@ async function runOnce(now: number, arrived = false): Promise<RivianChargeStatus
       // up to date, or nothing to write for this window (0 usable hours)
       slotSettled = status.decision.reason === 'up to date' || (!off && plan !== null && plan.amps === null);
     }
-    if (slot !== null && slotSettled) store.done = { ...store.done, [slot]: today };
+    if (slot !== null && slotSettled) {
+      store.done = { ...store.done, [slot]: today };
+      // What this slot left on the car, for the at-home rewrite: only a plain daily plan counts.
+      const plain = !off && !activeOverride && !status.noNeed && !status.hold && built && plan?.amps != null && status.car;
+      const realSoc_ = run.state?.chargePercent;
+      const estimated = atHomeOf(run) !== true || run.midDrive
+        || (built?.socUsed != null && typeof realSoc_ === 'number' && built.socUsed < realSoc_ - 0.05);
+      store.basis = plain && built && status.car ? { serveDay: built.serveDay, slot, amps: status.car.amperage, estimated } satisfies WriteBasis : null;
+    }
     await writePlanStore(store);
   } catch (e) {
     status.error = writeFailureReason(e);
@@ -402,7 +433,7 @@ function planFields(s: RivianChargeStatus) {
     kwh_per_pct: s.kwhPerPct ?? undefined, plugged_in: s.pluggedIn ?? undefined,
     slot: s.slot === 'forecast' ? 1 : s.slot === 'update' ? 2 : undefined,
     override_target_pct: s.override?.targetPct, override_amps: s.overridePlan?.amps,
-    decided_amps: s.decision?.amps, forecast_off: s.forecastOff || undefined, fill_amps: s.fill?.amps, hold: s.noNeed || s.hold ? s.hold : undefined, no_need: s.noNeed ? true : undefined, no_need_room_kw: s.noNeed?.roomKw ?? undefined, control_error: s.error ?? undefined, car_amps: s.car?.amperage, wrote_amps: s.wrote, control_enabled: s.controlEnabled,
+    decided_amps: s.decision?.amps, forecast_off: s.forecastOff || undefined, fill_amps: s.fill?.amps, hold: s.noNeed || s.hold ? s.hold : undefined, no_need: s.noNeed ? true : undefined, no_need_room_kw: s.noNeed?.roomKw ?? undefined, control_error: s.error ?? undefined, car_amps: s.car?.amperage, wrote_amps: s.wrote, home_rewrite_amps: s.homeRewriteAmps ?? undefined, control_enabled: s.controlEnabled,
     peak_charge: n?.peak?.charge, peak_aim_kw: n?.peak?.aimKw ?? undefined, peak_house_kw: n?.peak?.houseKw ?? undefined,
     peak_headroom_kw: n?.peak?.headroomKw ?? undefined, peak_over_kw: n?.peak?.overKw, peak_cost_usd: n?.peak?.costUsd,
     peak_horizon_usd: n?.peak?.horizonUsd,

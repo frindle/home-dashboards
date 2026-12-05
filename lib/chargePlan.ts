@@ -334,6 +334,20 @@ export function ampsForNeed(kwh: number, hours: number, minAmps: number, maxAmps
   return ampsFor(kwh, minAmps, maxAmps, hours);
 }
 
+// The nightly plan rounds amps up to the next 2A step. When the step below it (never under
+// minAmps) would end the night at most this many percentage points short of the need, that
+// lower step is used instead: a 0.2% miss is not worth running the car 2A harder all night.
+// Not used for overrides, trips, the late-start replan or the fill, which keep rounding up.
+export const PLAN_SHORT_TOLERANCE_PCT = 0.5;
+
+export function planAmpsForNeed(kwh: number, hours: number, minAmps: number, maxAmps: number, kwhPerPct: number): number {
+  const up = ampsForNeed(kwh, hours, minAmps, maxAmps);
+  const lower = up - 2;
+  if (!(hours > 0) || !(kwhPerPct > 0) || lower < minAmps || lower <= 0) return up;
+  const shortPct = (Math.max(0, kwh) - lower * (CHARGE_VOLTS / 1000) * hours) / kwhPerPct;
+  return shortPct <= PLAN_SHORT_TOLERANCE_PCT ? lower : up;
+}
+
 export interface NightNext {
   hours: number;     // next night's planned hours
   usePct: number;    // next day's expected use, % of the battery
@@ -465,7 +479,7 @@ export function nightPlan(p: NightPlanInput): NightPlan {
 
   const totalPct = own.needPct + bufferPct;
   const kwh = totalPct * p.kwhPerPct;
-  const amps = hours > 0 ? ampsForNeed(kwh, hours, p.minAmps, p.maxAmps) : null;
+  const amps = hours > 0 ? planAmpsForNeed(kwh, hours, p.minAmps, p.maxAmps, p.kwhPerPct) : null;
   const shortfallPct = Math.max(0, own.needPct - tonightMaxPct) + nextShort;
   return {
     offSkip: false, offSafety: null,
@@ -621,7 +635,7 @@ export function withPeak(
 ): NightPlan {
   const hours = plan.windowHours;
   if (!(hours > 0)) return plan;
-  const ownAmps = plan.needPct > 1e-9 ? ampsForNeed(plan.needPct * kwhPerPct, hours, minAmps, maxAmps) : null;
+  const ownAmps = plan.needPct > 1e-9 ? planAmpsForNeed(plan.needPct * kwhPerPct, hours, minAmps, maxAmps, kwhPerPct) : null;
   const pick = c.amps[0];
   const charge = pick !== null || ownAmps !== null;
   const amps = Math.max(pick ?? 0, ownAmps ?? 0, minAmps);

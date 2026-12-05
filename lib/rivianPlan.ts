@@ -37,6 +37,8 @@ export interface BuildInput {
   typedUse?: Record<number, number> | null;
   // Driving already done today in % (drivenTodayPct); only what is left of today's use comes off.
   drivenPct?: number | null;
+  // Plan from the car's real SoC, whatever the hour or plug state (the at-home rewrite).
+  useRealSoc?: boolean;
 }
 
 export interface BuiltPlan {
@@ -131,7 +133,7 @@ export function buildRivianPlan(p: BuildInput): BuiltPlan | null {
   const todayUse = Math.max(todayIsWork ? usePctWork : usePctOff, typed?.[localDayNumber(p.nowMs)] ?? 0);
   const rawSoc = typeof p.state?.chargePercent === 'number' && p.state.chargePercent > 0 ? p.state.chargePercent : null;
   const drivenPct = Math.max(0, p.drivenPct ?? 0);
-  const socUsed = socForPlan(p.nowMs, rawSoc, p.state?.isPluggedIn ?? null, todayUse, p.margin, drivenPct);
+  const socUsed = p.useRealSoc ? rawSoc : socForPlan(p.nowMs, rawSoc, p.state?.isPluggedIn ?? null, todayUse, p.margin, drivenPct);
   const result = planTonight({
     day: serveDay, shifts: p.shifts, workDays: p.workDays, usePctWork, usePctOff,
     socPct: socUsed, limitPct: p.state?.chargeLimit, margin: p.margin, floorPct: p.floorPct,
