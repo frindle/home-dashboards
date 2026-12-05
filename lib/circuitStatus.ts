@@ -10,8 +10,9 @@ export function circuitStatus(
   rightAmps: number,
   leftPlugged: boolean,
   rightPlugged: boolean,
-  leftCharging = false,
-  rightCharging = false,
+  // Required: a caller that left these out read every plugged-in car as not charging.
+  leftCharging: boolean,
+  rightCharging: boolean,
 ): { label: string; charging: boolean } {
   const chargingCount = (leftAmps > 0 && leftCharging ? 1 : 0) + (rightAmps > 0 && rightCharging ? 1 : 0);
   const pluggedCount = (leftPlugged ? 1 : 0) + (rightPlugged ? 1 : 0);
