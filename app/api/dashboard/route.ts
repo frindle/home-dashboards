@@ -4,6 +4,7 @@ import { join } from 'path';
 import { readConfig, readTokens } from '@/lib/config';
 import { logError } from '@/lib/logger';
 import { recordVehicleState } from '@/lib/vehicleStateInflux';
+import { runTeslaSolarControl } from '@/lib/teslaSolarRun';
 import { runRivianChargeControl } from '@/lib/rivianChargeControl';
 import { runForecastCalendarSync } from '@/lib/forecastCalRun';
 import {
@@ -1234,6 +1235,7 @@ async function handleGet(req: Request) {
   // SoC / limit / odometer history for both cars (throttled, never throws,
   // no coordinates). Not awaited so a slow Influx can't delay the poll.
   void recordVehicleState(vehicles);
+  void runTeslaSolarControl(teslaState, teslaAtHome);   // off unless solarCharging.enabled, never throws
   void runRivianChargeControl();   // throttled to every 15 min, never throws
   void runForecastCalendarSync();   // Nextcloud forecast calendar, every 5 min, off unless configured, never throws
 

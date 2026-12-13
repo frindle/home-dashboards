@@ -402,6 +402,43 @@ export default function AdminPage() {
         </div>
       </div>
 
+      {/* ── Tesla solar-surplus charging ── */}
+      <div className="admin-section">
+        <div className="admin-section-header">
+          <div className="admin-section-title">
+            <span className="icon" style={{ fontSize: 18 }}>solar_power</span>
+            Tesla solar charging
+          </div>
+          <SectionSaveButton onClick={save} disabled={saving} />
+        </div>
+        <div className="admin-section-body">
+          <div className="form-row">
+            <label className="form-label">
+              <input
+                type="checkbox"
+                checked={config.solarCharging.enabled}
+                onChange={e => setConfig(prev => prev && { ...prev, solarCharging: { ...prev.solarCharging, enabled: e.target.checked } })}
+                style={{ marginRight: 8 }}
+              />
+              Charge the Tesla from solar surplus (5-32 A) and skip the night charge when it is full enough
+            </label>
+            <div className="form-hint">
+              Daytime only, car at home, plugged in and awake. Never wakes the car. Commands are at most one per 5 minutes.
+            </div>
+          </div>
+          <div className="form-row">
+            <label className="form-label">Night guard: stop the 00:01 charge at or above this charge (%)</label>
+            <NumberField
+              value={config.solarCharging.nightSocFloorPct}
+              fallback={50}
+              min={0}
+              max={100}
+              onCommit={n => setConfig(prev => prev && { ...prev, solarCharging: { ...prev.solarCharging, nightSocFloorPct: n ?? 50 } })}
+            />
+          </div>
+        </div>
+      </div>
+
       {/* ── Privacy / Vacation Mode ── */}
       <div className="admin-section">
         <div className="admin-section-header">
