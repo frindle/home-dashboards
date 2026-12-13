@@ -26,7 +26,8 @@ test('last night: estimated 34.1% wrote 14 A, at home 39.2% rewrites once to 8 A
   const est = planFrom(eve, 34.1);
   assert.equal(est.result.window.hours.toFixed(2), '7.17');
   assert.equal(est.result.plan.amps, 14);
-  const real = planFrom(at('2026-12-04T23:40:00-08:00'), 39.2);
+  const noAhead = { useOverride: { work: 21.6, off: 0 } };   // no later driving: isolates the tonight-only tolerance
+  const real = planFrom(at('2026-12-04T23:40:00-08:00'), 39.2, noAhead);
   assert.equal(real.result.plan.amps, 8);   // 10 A before the tolerance: 8 A lands 0.2 points short
 
   const store = { rewritten: null as number | null, carAmps: 14 };
@@ -132,10 +133,11 @@ test('tolerance: 0.2 points short takes the lower step, 0.6 stays rounded up, ne
 });
 
 test('tolerance applies to the nightly plan only: the 8.14 A night plans 8 A, a 0.6-point-short one 10 A', () => {
-  const day8 = planFrom(at('2026-12-04T23:40:00-08:00'), 39.2);
+  const noAhead = { useOverride: { work: 21.6, off: 0 } };
+  const day8 = planFrom(at('2026-12-04T23:40:00-08:00'), 39.2, noAhead);
   assert.equal(day8.result.plan.amps, 8);
   // 0.6 points more need (SoC 0.6 lower) -> 8 A would be ~0.76 short
-  const more = planFrom(at('2026-12-04T23:40:00-08:00'), 38.6);
+  const more = planFrom(at('2026-12-04T23:40:00-08:00'), 38.6, noAhead);
   assert.equal(more.result.plan.amps, 10);
 });
 
