@@ -1,7 +1,7 @@
 // Run: TZ=America/Los_Angeles node --experimental-strip-types --test lib/shiftCalendar.test.ts
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createWorkDaysSource, workDaysFromIcs, zonedMs } from './shiftCalendar.ts';
+import { createWorkDaysSource, parseShiftCalendar, workDaysFromIcs, zonedMs } from './shiftCalendar.ts';
 
 const day = (iso: string) => Math.round(Date.parse(iso + 'T00:00:00Z') / 86_400_000);
 const ev = (...lines: string[]) => ['BEGIN:VEVENT', ...lines, 'END:VEVENT'].join('\r\n');
@@ -88,4 +88,20 @@ test('createWorkDaysSource: failure keeps the last good set, retries after 15 mi
   } finally {
     console.error = orig;
   }
+});
+
+test('parseShiftCalendar: an uncoded timed event at a coded shift location is a shift', () => {
+  const at = (loc: string) => `LOCATION:${loc}`;
+  const ics = cal(
+    ev('UID:a', 'SUMMARY:D3P', 'DTSTART:20261110T200000Z', 'DTEND:20261111T060000Z', at('100 Example Rd\\, Town')),
+    ev('UID:b', 'SUMMARY:Training', 'DTSTART:20261112T170000Z', 'DTEND:20261113T030000Z', at('  100 example rd\\,  town ')), // same place: yes
+    ev('UID:c', 'SUMMARY:Training', 'DTSTART:20261114T170000Z', 'DTEND:20261115T030000Z', at('200 Other Ave')),          // other place: no
+    ev('UID:d', 'SUMMARY:Training', 'DTSTART;VALUE=DATE:20261116', 'DTEND;VALUE=DATE:20261117', at('100 Example Rd\\, Town')), // all-day: no
+    ev('UID:e', 'SUMMARY:PTO', 'DTSTART:20261118T170000Z', 'DTEND:20261119T030000Z', at('100 Example Rd\\, Town')),      // time off: no
+  );
+  const c = parseShiftCalendar(ics);
+  assert.deepEqual([...c.workDays].sort((x, y) => x - y), ['2026-11-10', '2026-11-12'].map(day));
+  const t = c.shifts.find((s) => s.uid === 'b')!;
+  assert.equal(t.startMs, Date.parse('2026-11-12T17:00:00Z'));
+  assert.equal(t.endMs, Date.parse('2026-11-13T03:00:00Z'));
 });
