@@ -2,7 +2,8 @@
 // calendar now, Nextcloud's export URL later). A work day is the local start
 // date of a timed event whose title has a shift code, D<n>A or D<n>P (Penn,
 // 2026-11-07; 2026 has 212 P shifts, 10h from 10:00-14:00, and 3 A shifts,
-// 10h from 03:00 or 06:00). Other events are not shifts. Recurring events
+// 10h from 03:00 or 06:00). A timed event with no code also counts when its
+// location equals a coded shift's (training days). Other events are not shifts. Recurring events
 // (RRULE) are not expanded: the shift exporter writes single events.
 //
 // Env: SHIFTS_ICS_URL (webcal:// is fetched as https://), optional
@@ -34,6 +35,13 @@ export function parseShiftCalendar(ics: string): ShiftCalendar {
   const shiftDays = new Set<number>();
   const timeOffDays = new Set<number>();
   const all: Shift[] = [];
+  const uncoded: { ev: ReturnType<typeof parseIcsEvents>[number]; loc: string }[] = [];
+  const codedLocs = new Set<string>();
+  const normLoc = (l: string) => l.trim().replace(/\s+/g, ' ').toLowerCase();
+  const addShift = (day: number, start: { ms: number }, end: { ms: number } | null, uid: string) => {
+    shiftDays.add(day);
+    all.push({ day, startMs: start.ms, endMs: end && end.ms > start.ms ? end.ms : start.ms + DEFAULT_SHIFT_MS, ...(uid ? { uid } : {}) });
+  };
   let workPlace: ShiftCalendar['workPlace'] = null;
   for (const ev of parseIcsEvents(ics)) {
     const { start, end, summary, uid } = ev;
@@ -44,11 +52,15 @@ export function parseShiftCalendar(ics: string): ShiftCalendar {
       const last = end && end.ms > start.ms ? localDayNumber(end.ms - 1) : localDayNumber(start.ms);
       for (let d = localDayNumber(start.ms); d <= Math.max(last, localDayNumber(start.ms)); d++) timeOffDays.add(d);
     } else if (!start.allDay && SHIFT_CODE.test(summary)) {
-      const day = localDayNumber(start.ms);
-      shiftDays.add(day);
+      if (ev.location) codedLocs.add(normLoc(ev.location));
       if (!workPlace && (ev.location || ev.structuredGeo || ev.geo)) workPlace = { location: ev.location, geo: ev.structuredGeo ?? ev.geo };
-      all.push({ day, startMs: start.ms, endMs: end && end.ms > start.ms ? end.ms : start.ms + DEFAULT_SHIFT_MS, ...(uid ? { uid } : {}) });
+      addShift(localDayNumber(start.ms), start, end, uid);
+    } else if (!start.allDay && ev.location) {
+      uncoded.push({ ev, loc: normLoc(ev.location) });
     }
+  }
+  for (const { ev, loc } of uncoded) {
+    if (codedLocs.has(loc)) addShift(localDayNumber(ev.start!.ms), ev.start!, ev.end, ev.uid);
   }
   const workDays = new Set([...shiftDays].filter((d) => !timeOffDays.has(d)));
   return { workDays, shifts: all.filter((s) => workDays.has(s.day)), timeOffDays, workPlace };
