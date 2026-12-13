@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  ampsFor, arrivalFloorOf, dailyUseSeries, ewmaDailyKwh, KWH_PER_AMP, localDayNumber, needEstimate, nextUseDay, planTonight, spreadAddPct, tonightPlan, useDayNumber, workOffRates,
+  ampsFor, arrivalFloorOf, dailyUseSeries, ewmaDailyKwh, KWH_PER_AMP, localDayNumber, needEstimate, nextUseDay, floorNight, NIGHT_FLOOR_AMPS, planTonight, spreadAddPct, tonightPlan, useDayNumber, workOffRates,
 } from './chargePlan.ts';
 
 const day = (iso: string) => Math.round(Date.parse(iso + 'T00:00:00Z') / 86_400_000);
@@ -202,4 +202,25 @@ test('planTonight: a cancelled event leaves nothing owed, the extra charge only 
 test('planTonight: the limit stops a night short of the rate; the shortfall carries', () => {
   const p = tonight(60, { [D0 + 2]: 60 });
   assert.ok(p.endPct! <= 70 + 1e-9);
+});
+
+test('night floor: a night that needed 8 A runs at 12 A, a 16 A night is unchanged, a near-full car ends at the limit', () => {
+  const low = tonight(40, {}, 0);                         // no driving: only the minimum
+  assert.equal(low.amps, NIGHT_FLOOR_AMPS);
+  assert.ok(low.endPct! > 40 && low.endPct! <= 70 + 1e-9);
+  const high = tonight(25, { [D0]: 45 });                 // needs well over 12 A
+  assert.ok(high.amps! > NIGHT_FLOOR_AMPS);
+  assert.equal(floorNight(high, 25, 70, 1.5, 48), high);
+  const full = tonight(68, {}, 0);                        // 2 points below the limit
+  assert.equal(full.amps, NIGHT_FLOOR_AMPS);
+  assert.equal(full.endPct, 70);
+  assert.ok(Math.abs(full.totalPct - 2) < 1e-9);
+});
+
+test('night floor: a hold (offSkip) and a car at its limit are unchanged; maxAmps clamps', () => {
+  const base = tonight(40, {}, 0);
+  const held = { ...base, amps: 8, offSkip: true };
+  assert.equal(floorNight(held, 40, 70, 1.5, 48), held);
+  assert.equal(floorNight({ ...base, amps: 8 }, 70, 70, 1.5, 48).amps, 8);
+  assert.equal(floorNight({ ...base, amps: 8 }, 40, 70, 1.5, 10).amps, 10);
 });
