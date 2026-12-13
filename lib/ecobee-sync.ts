@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync, existsSync } from 'fs';
 import { join } from 'path';
 import { readConfig, writeConfig } from './config';
-import { ecobeeLine, type HaClimateState } from './ecobeeInflux.ts';
+import { EXTRAS_TEMPLATE, ecobeeExtraLines, ecobeeLine, type HaClimateState } from './ecobeeInflux.ts';
 import { writeInfluxLines } from './driveLogInflux.ts';
 
 // Background sync: mirror the ecobee thermostat's Vacation state (surfaced by
@@ -63,6 +63,20 @@ export interface SyncResult {
   error?: string;
 }
 
+// Remote sensors, weather etc. in one HA template call. Best-effort: the next poll retries.
+async function writeEcobeeExtras(base: string, token: string): Promise<void> {
+  try {
+    const res = await fetch(`${base}/api/template`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ template: EXTRAS_TEMPLATE }),
+      cache: 'no-store',
+      signal: AbortSignal.timeout(8000),
+    });
+    if (res.ok) await writeInfluxLines(ecobeeExtraLines(JSON.parse(await res.text()), Date.now()));
+  } catch { /* HA or JSON trouble: skip this minute */ }
+}
+
 export async function syncEcobeeVacation(): Promise<SyncResult> {
   const base = process.env.HA_URL;
   const token = process.env.HA_TOKEN;
@@ -85,6 +99,7 @@ export async function syncEcobeeVacation(): Promise<SyncResult> {
     const body = await res.json() as HaClimateState;
     preset = typeof body?.attributes?.preset_mode === 'string' ? body.attributes.preset_mode : undefined;
     await writeInfluxLines([ecobeeLine(entity, body, Date.now())]); // never throws; no-op without INFLUX_*
+    await writeEcobeeExtras(base.replace(/\/$/, ''), token);
   } catch (e) {
     // HA unreachable / timeout — leave vacationMode untouched, try again next tick
     return { error: `HA fetch failed: ${e instanceof Error ? e.message : String(e)}` };
