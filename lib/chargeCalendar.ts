@@ -14,7 +14,7 @@ export const CHARGE_CAL_DAYS = 14;   // days on the calendar (and how far ahead 
 export type UseSource = 'work model' | 'day-off average' | 'charge history' | 'trip' | 'typed' | 'default';
 
 export interface CalDayIn {
-  day: number;                  // local day number; the night before it (00:00-08:00) serves it
+  day: number;                  // local day number; the night before it (00:00-11:00) serves it
   isWork: boolean;
   away: boolean;                // inside a multi-day trip: no charging at home the night before
   usePct: number;               // the day's expected use, % of the battery, no margin
@@ -76,7 +76,7 @@ function planNight(p: ProjectInput, i: number, soc: number | null): NightPlan {
   }
   const rank = (x: NightPlan) => (x.amps === null ? -1 : x.amps);
   let plan = plans.reduce((b, x) => (rank(x) > rank(b) || (rank(x) === rank(b) && x.totalPct > b.totalPct) ? x : b), plans[0]);
-  // The same post-steps as planTonight's non-peak path: look-ahead spread, day-off bank, 12 A floor.
+  // The same post-steps as planTonight's non-peak path: look-ahead spread, day-off bank, night floor.
   const limit = p.limitPct;
   const floor = typeof p.floorPct === 'number' && p.floorPct > 0 ? p.floorPct : null;
   if (soc !== null && limit !== null) {

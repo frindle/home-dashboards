@@ -5,8 +5,24 @@ import { decideAmps, inEvWindow, inWindowShape, listInShape, managedIndex, noNee
 
 const LOC = { latitude: 1, longitude: 2 };
 const ALL = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
-const sch = (over: Record<string, unknown> = {}): any => ({ weekDays: ALL, startTime: 0, duration: 480, location: LOC, amperage: 12, enabled: true, ...over });
+const sch = (over: Record<string, unknown> = {}): any => ({ weekDays: ALL, startTime: 0, duration: 660, location: LOC, amperage: 12, enabled: true, ...over });
 const at = (s: string) => Date.parse(s);
+
+const OLD = (over: Record<string, unknown> = {}) => sch({ duration: 480, ...over });   // the 00:00-08:00 schedule older versions wrote
+
+test('the old 8 h schedule is still ours, and is rewritten as the 11 h one even at the same amps', () => {
+  assert.equal(shapeOf(OLD()), 'charge');
+  assert.equal(listInShape([OLD()]), true);
+  assert.equal(managedIndex([sch({ enabled: false }), OLD()]), 1);
+  assert.deepEqual(scheduleWithAmps([OLD({ amperage: 16 })], 16), [sch({ amperage: 16 })]);
+  const slot = decideAmps({ nowMs: at('2026-11-12T12:00:00-08:00'), current: OLD({ amperage: 12 }), dailyAmps: 12, overrideAmps: null, slot: 'forecast' });
+  assert.equal(slot.amps, 12);
+  const noNeed = decideAmps({ nowMs: at('2026-11-12T12:00:00-08:00'), current: OLD({ amperage: 8 }), dailyAmps: null, overrideAmps: null, slot: 'forecast', noNeed: { fits: true, minAmps: 8 } });
+  assert.equal(noNeed.amps, 8);
+  // Mid-window it is not touched, apart from a raise.
+  assert.equal(decideAmps({ nowMs: at('2026-11-13T02:00:00-08:00'), current: OLD(), dailyAmps: 20, overrideAmps: null, slot: null }).amps, null);
+  assert.equal(decideAmps({ nowMs: at('2026-11-13T02:00:00-08:00'), current: OLD(), dailyAmps: 6, overrideAmps: 30, slot: null }).amps, 30);
+});
 
 test('managedIndex: enabled first, then most weekdays', () => {
   assert.equal(managedIndex([]), -1);
@@ -15,7 +31,7 @@ test('managedIndex: enabled first, then most weekdays', () => {
   assert.equal(managedIndex([sch({ enabled: false }), sch({ enabled: false, weekDays: ['Monday'] })]), 0);
 });
 
-test('scheduleWithAmps: one all-days 00:00-08:00 entry at amps; null when the car already runs it', () => {
+test('scheduleWithAmps: one all-days 00:00-11:00 entry at amps; null when the car already runs it', () => {
   const other = sch({ enabled: false, weekDays: ['Monday'], startTime: 60 });
   const out = scheduleWithAmps([other, sch({ startTime: 23 * 60, amperage: 10 })], 16)!;
   assert.deepEqual(out, [sch({ amperage: 16 })]);
@@ -50,11 +66,11 @@ test('decideAmps: an out-of-shape list is rewritten in the slot even at the same
   assert.equal(decideAmps({ nowMs: noon, current: sch({ amperage: 12 }), dailyAmps: 12, overrideAmps: null, slot: 'forecast', inShape: true }).amps, null);
 });
 
-test('inEvWindow: midnight to 08:00 local', () => {
+test('inEvWindow: midnight to 11:00 local', () => {
   assert.equal(process.env.TZ, 'America/Los_Angeles');
   assert.equal(inEvWindow(at('2026-11-09T00:00:00-08:00')), true);
-  assert.equal(inEvWindow(at('2026-11-09T07:59:00-08:00')), true);
-  assert.equal(inEvWindow(at('2026-11-09T08:00:00-08:00')), false);
+  assert.equal(inEvWindow(at('2026-11-09T10:59:00-08:00')), true);
+  assert.equal(inEvWindow(at('2026-11-09T11:00:00-08:00')), false);
   assert.equal(inEvWindow(at('2026-11-09T23:59:00-08:00')), false);
 });
 
@@ -93,7 +109,7 @@ test('scheduleWithAmps: hold writes the one-minute entry; hold and charge are no
   assert.equal(h.length, 1);
   assert.deepEqual([h[0].startTime, h[0].duration, h[0].amperage, h[0].enabled, h[0].weekDays.length], [0, 1, 8, true, 7]);
   assert.equal(scheduleWithAmps([hold()], 8, true), null);
-  assert.equal(scheduleWithAmps([hold()], 8)![0].duration, 480);
+  assert.equal(scheduleWithAmps([hold()], 8)![0].duration, 660);
   assert.equal(scheduleWithAmps([sch({ amperage: 8 })], 8, true)![0].duration, 1);
 });
 

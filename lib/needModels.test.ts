@@ -153,15 +153,15 @@ test('simulate: short-morning counting on a 5-day hand-computed case', () => {
   // d4: morning max(5, 35)=35 charged 30 -> 43.2 kWh, arrive 25. d5: morning 35, arrive 25
   assert.deepEqual(days.map((d) => d.short), [false, false, true, false, false]);
   assert.deepEqual(days.map((d) => d.amps), [
-    ampsFor(14.4, 0, 48, 8), ampsFor(14.4, 0, 48, 8), ampsFor(14.4, 0, 48, 8), ampsFor(43.2, 0, 48, 8), ampsFor(14.4, 0, 48, 8),
+    ampsFor(14.4, 0, 48, 11), ampsFor(14.4, 0, 48, 11), ampsFor(14.4, 0, 48, 11), ampsFor(43.2, 0, 48, 11), ampsFor(14.4, 0, 48, 11),
   ]);
-  assert.deepEqual(days.map((d) => d.amps), [8, 8, 8, 24, 8]);
+  assert.deepEqual(days.map((d) => d.amps), [6, 6, 6, 18, 6]);
   assert.equal(days.filter((d) => d.nudge).length, 0);
   // a low limit forces nudges: floor 25 + 10 > 30
   const nudged = simulate(data, modelA(data), { limit: 30, floor: 25, margin: 1 });
   assert.equal(nudged.filter((d) => d.nudge).length, 5);
-  assert.equal(windowHoursFor(date(3), true), 8);
-  assert.equal(windowHoursFor(date(3), false), 8);
+  assert.equal(windowHoursFor(date(3), true), 11);
+  assert.equal(windowHoursFor(date(3), false), 11);
   // pass-1 override selection: band missing > 10% with enough days
   const fake = Array.from({ length: 10 }, (_, i) => ({ date: date(i), isWork: true, need: 1, actual: 1, short: i < 2, amps: 0, nudge: false, band: 70, source: '', morning: 0, arrival: 0 }));
   assert.deepEqual([...overridesFromPass1(fake).keys()], [70]);
@@ -194,8 +194,8 @@ test('simulate live mode follows nightPlan (reach target; the car runs the windo
   const data = buildNeedData(rows, drives, work);
   const live = simulate(data, modelA(data), { limit: 70, floor: 25, mode: 'live' });
   assert.equal(live.length, 3);
-  // day 14: from 25%, need 20 -> reach 25 + 22 = 47 -> 18A; 8h at 18A puts in 24%, so the morning is 49
-  const plan = (soc: number, use: number) => nightPlan({ isWork: true, socPct: soc, limitPct: 70, usePct: use, margin: 1.1, floorPct: 25, windowHours: 8, kwhPerPct: 1.44, minAmps: 8, maxAmps: 48 });
+  // day 14: from 25%, need 20 -> reach 25 + 22 = 47 -> 12A over the 11h window
+  const plan = (soc: number, use: number) => nightPlan({ isWork: true, socPct: soc, limitPct: 70, usePct: use, margin: 1.1, floorPct: 25, windowHours: 11, kwhPerPct: 1.44, minAmps: 8, maxAmps: 48 });
   const p0 = plan(25, live[0].need);
   assert.ok(Math.abs(live[0].morning - p0.endPct!) < 1e-9);
   assert.equal(live[0].amps, p0.amps);
@@ -208,8 +208,8 @@ test('simulate live mode follows nightPlan (reach target; the car runs the windo
   assert.ok(s2[0].morning <= 70 + 1e-9 && s2[0].morning >= 69 - PLAN_SHORT_TOLERANCE_PCT - 1e-9);
   assert.ok(s2[1].morning <= 70 + 1e-9 && s2[1].morning >= 69 - PLAN_SHORT_TOLERANCE_PCT - 1e-9);
   const s3 = simulate(data, () => ({ pct: 5 }), { limit: 70, floor: 25, mode: 'live' });
-  // pct 5: reach 30.5; from 25 the need is 5.5% -> 8A minimum (Rivian's floor), 8h at 1.92 kW puts in 10.67% -> 35.67
-  assert.ok(Math.abs(s3[0].morning - (25 + (8 * 240 * 8) / 1000 / 1.44)) < 1e-9);
+  // pct 5: reach 30.5; from 25 the need is 5.5% -> 8A minimum (Rivian's floor), 11h at 1.92 kW puts in 14.67% -> 39.67
+  assert.ok(Math.abs(s3[0].morning - (25 + (8 * 240 * 11) / 1000 / 1.44)) < 1e-9);
   assert.ok(s3.every((d) => d.short));   // actual 20 > the planned 5.5 each day
 });
 

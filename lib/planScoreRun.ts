@@ -1,4 +1,4 @@
-// Runs the forecast-vs-actual scorer (lib/planScore.ts): once per day after 08:00 it scores the
+// Runs the forecast-vs-actual scorer (lib/planScore.ts): once per day after 11:00 it scores the
 // previous served day, and rescores the last 45 days that lacked a use or peak score (the NV usage
 // is uploaded in batches, the daily-use log fills in later). Each scored day is also written to
 // Influx as ev_plan_score,vehicle=rivian at that day's local noon, and the drift push goes out
@@ -7,7 +7,7 @@
 // Actual use comes from the daily-use log (rivian-daily-use.jsonl): drive drops plus the parked
 // drain, built from the drive log and the charge sessions, so it is the same measure the need
 // model plans in. Lowest SoC comes from that day's drives in the drive log.
-import { localDayNumber } from '@/lib/chargePlan';
+import { localDayNumber, RIVIAN_WINDOW_END_HOUR } from '@/lib/chargePlan';
 import { fieldLine } from '@/lib/planInflux';
 import { influxTarget, writeLines } from '@/lib/chargeSessionInflux';
 import { readDailyUse, readDrives } from '@/lib/driveLogStore';
@@ -39,7 +39,7 @@ export async function runScorer(
   now: number, store: PlanStore, ctx: { workDays: Set<number> | null; floorPct: number; lat: number | null; lon: number | null },
 ): Promise<void> {
   const today = localDayNumber(now);
-  if (new Date(now).getHours() < 8 || store.scoreDay === today) return;
+  if (new Date(now).getHours() < RIVIAN_WINDOW_END_HOUR || store.scoreDay === today) return;
   try {
     const [entries, daily, drives, peakDays] = await Promise.all([
       readScores(), readDailyUse(), readDrives(), loadPeakDays({ workDays: ctx.workDays, lat: ctx.lat, lon: ctx.lon, now }),

@@ -2,7 +2,10 @@
 // once. Pure decisions here (node:test can load this file); the sent-keys
 // store and the sending live in lib/rivianChargeControl.ts and
 // lib/planAlertStore.ts.
-import type { SlotsDone } from './rivianSchedule.ts';
+import { FORECAST_FROM_MIN, type SlotsDone } from './rivianSchedule.ts';
+
+// The forecast slot's morning hours: from its start to 3h45 later.
+const MORNING_UNTIL_MIN = FORECAST_FROM_MIN + 225;
 
 export interface AlertCtx {
   nowMs: number;
@@ -42,9 +45,9 @@ export function planAlerts(c: AlertCtx): Alert[] {
   const link = (day: number) => (c.dashboardUrl
     ? { url: `${c.dashboardUrl.replace(/\/+$/, '')}/shifts?day=${day}`, urlTitle: 'Fix the shifts' } : undefined);
 
-  if (min >= 10 * 60 + 15 && c.done.forecast !== c.today) {
+  if (min >= FORECAST_FROM_MIN + 120 && c.done.forecast !== c.today) {
     add({ key: `forecast-missed:${c.today}`, title: T, priority: 0,
-      message: 'The 08:15 forecast was not written to the car by 10:15.' });
+      message: 'The 11:15 forecast was not written to the car by 13:15.' });
   }
   if (min >= 23 * 60 + 45 && c.done.update !== c.today) {
     add({ key: `update-missed:${c.today}`, title: T, priority: 1,
@@ -58,8 +61,8 @@ export function planAlerts(c: AlertCtx): Alert[] {
       add({ key: `conflict-2300:${c.today}`, title: T, priority: 1, link: link(day),
         message: 'Shift conflict still open at 23:00. Fix it before the car starts charging.' });
     }
-    if (min >= 8 * 60 + 15 && min < 12 * 60) {
-      add({ key: `conflict-0815:${c.today}`, title: T, priority: 0, link: link(day),
+    if (min >= FORECAST_FROM_MIN && min < MORNING_UNTIL_MIN) {
+      add({ key: `conflict-morning:${c.today}`, title: T, priority: 0, link: link(day),
         message: 'Shift conflict still open this morning.' });
     }
   } else if (c.conflictWasOpenDay !== null) {
@@ -75,7 +78,7 @@ export function planAlerts(c: AlertCtx): Alert[] {
     add({ key: `unplugged-day-off:${c.today}`, title: T, priority: 0,
       message: 'Day off, the Rivian is home and not plugged in, and tonight needs a charge.' });
   }
-  if (min >= 8 * 60 + 15 && min < 12 * 60 && c.shortfall) {
+  if (min >= FORECAST_FROM_MIN && min < MORNING_UNTIL_MIN && c.shortfall) {
     add({ key: `shortfall:${c.today}`, title: T, priority: 0,
       message: 'Tonight and tomorrow cannot be fully charged at 48A in the hours available.' });
   }
@@ -85,7 +88,7 @@ export function planAlerts(c: AlertCtx): Alert[] {
     add({ key: `not-charging:${c.serveDay}`, title: T, priority: 1,
       message: 'The Rivian is not charging 30 minutes after the planned start.' });
   }
-  if (min >= 8 * 60 + 15 && min < 12 * 60 && c.limitPct !== null && c.limitPct > 70) {
+  if (min >= FORECAST_FROM_MIN && min < MORNING_UNTIL_MIN && c.limitPct !== null && c.limitPct > 70) {
     add({ key: `limit-high:${c.today}`, title: T, priority: 0,
       message: `The charge limit is ${Math.round(c.limitPct)}%. Drop it back to 70% in the Rivian app.` });
   }
@@ -96,7 +99,7 @@ export function planAlerts(c: AlertCtx): Alert[] {
 // arrival home ... after work to tell me to plugin or not"). Compares the
 // car's real SoC on arrival with what tomorrow morning needs: the 25% arrival
 // floor + tomorrow's use x margin, plus any short-night buffer. The night
-// plan's own targetPct can't be used here: between 08:00 and 23:00 it takes
+// plan's own targetPct can't be used here: between the window end and 23:00 it takes
 // today's use off the SoC (socForPlan), which has already been driven by the
 // time the car is home.
 export interface PlugInput {

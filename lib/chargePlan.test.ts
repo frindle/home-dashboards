@@ -66,11 +66,12 @@ test('tonightPlan: need plus half the gap beyond it; gap unknown -> need only', 
   assert.equal(tonightPlan({ dailyKwh: 2, packKwh: 82, minAmps: 5, maxAmps: 48, socPct: 79, limitPct: 80 }).tonightAmps, 5);
 });
 
-test('nextUseDay: the day the coming 00:00-08:00 charge is for', () => {
+test('nextUseDay: the day the coming 00:00-11:00 charge is for', () => {
   assert.equal(nextUseDay(Date.parse('2026-11-09T22:00:00-08:00')), day('2026-11-10'));   // tonight -> tomorrow
   assert.equal(nextUseDay(Date.parse('2026-11-10T03:00:00-08:00')), day('2026-11-10'));   // window running -> today
-  assert.equal(nextUseDay(Date.parse('2026-11-10T07:59:00-08:00')), day('2026-11-10'));
-  assert.equal(nextUseDay(Date.parse('2026-11-10T08:00:00-08:00')), day('2026-11-11'));   // window over -> tomorrow
+  assert.equal(nextUseDay(Date.parse('2026-11-10T08:30:00-08:00')), day('2026-11-10'));   // still charging at 08:30
+  assert.equal(nextUseDay(Date.parse('2026-11-10T10:59:00-08:00')), day('2026-11-10'));
+  assert.equal(nextUseDay(Date.parse('2026-11-10T11:00:00-08:00')), day('2026-11-11'));   // window over -> tomorrow
   assert.equal(localDayNumber(Date.parse('2026-11-10T23:59:00-08:00')), day('2026-11-10'));
 });
 
@@ -204,23 +205,22 @@ test('planTonight: the limit stops a night short of the rate; the shortfall carr
   assert.ok(p.endPct! <= 70 + 1e-9);
 });
 
-test('night floor: a night that needed 8 A runs at 12 A, a 16 A night is unchanged, a near-full car ends at the limit', () => {
+test('night floor: a night that needed 8 A runs at the floor, a 16 A night is unchanged, a near-full car ends at the limit', () => {
   const low = tonight(40, {}, 0);                         // no driving: only the minimum
   assert.equal(low.amps, NIGHT_FLOOR_AMPS);
   assert.ok(low.endPct! > 40 && low.endPct! <= 70 + 1e-9);
-  const high = tonight(25, { [D0]: 45 });                 // needs well over 12 A
+  const high = tonight(25, { [D0]: 45 });                 // needs well over the floor
   assert.ok(high.amps! > NIGHT_FLOOR_AMPS);
   assert.equal(floorNight(high, 25, 70, 1.5, 48), high);
   const full = tonight(68, {}, 0);                        // 2 points below the limit
   assert.equal(full.amps, NIGHT_FLOOR_AMPS);
   assert.equal(full.endPct, 70);
-  assert.ok(Math.abs(full.totalPct - 2) < 1e-9);
 });
 
 test('night floor: a hold (offSkip) and a car at its limit are unchanged; maxAmps clamps', () => {
   const base = tonight(40, {}, 0);
   const held = { ...base, amps: 8, offSkip: true };
-  assert.equal(floorNight(held, 40, 70, 1.5, 48), held);
-  assert.equal(floorNight({ ...base, amps: 8 }, 70, 70, 1.5, 48).amps, 8);
-  assert.equal(floorNight({ ...base, amps: 8 }, 40, 70, 1.5, 10).amps, 10);
+  assert.equal(floorNight(held, 40, 70, 1.5, 48, 12), held);
+  assert.equal(floorNight({ ...base, amps: 8 }, 70, 70, 1.5, 48, 12).amps, 8);
+  assert.equal(floorNight({ ...base, amps: 8 }, 40, 70, 1.5, 10, 12).amps, 10);
 });

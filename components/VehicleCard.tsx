@@ -27,12 +27,13 @@ const ACCENT_SOFT = 'rgba(52,224,196,0.16)';
 // about circuit voltage, and duplicating one constant beats a new shared
 // module for it). Charger current is set in 2A steps here, so this rounds
 // UP -- undershooting the amp setting would fail to add the full avg/day
-// amount in the 8h window, overshooting by up to 2A worth is the safe side.
+// amount in the window (Tesla 8h, Rivian 11h), overshooting by up to 2A worth is the safe side.
 const CHARGE_VOLTS = 240;
-const CHARGE_WINDOW_HOURS = 8;
+const TESLA_WINDOW_HOURS = 8;
+const RIVIAN_WINDOW_HOURS = 11;
 // minAmps: the car's lowest current setting (Tesla 5A).
-function ampsToAddIn8h(kwh: number, minAmps = 0): number {
-  const amps = (kwh * 1000 / CHARGE_WINDOW_HOURS) / CHARGE_VOLTS;
+function ampsToAddInWindow(kwh: number, hours: number, minAmps = 0): number {
+  const amps = (kwh * 1000 / hours) / CHARGE_VOLTS;
   return Math.max(minAmps, Math.ceil(amps / 2) * 2);
 }
 
@@ -777,7 +778,7 @@ export const VehicleCard: React.FC<VehicleCardProps> = (props) => {
             {/* Amp setting (2A steps) that adds this much energy in an 8h
                 overnight window -- e.g. plan tonight's charge-current cap
                 off the car's own real recent usage instead of guessing. */}
-            <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: lg ? 10.5 : 9, color: '#7d8893' }}>→ {ampsToAddIn8h(v.avgDailyKwh6mo, v.id === 'tesla' ? 5 : 0)}A/8H</span>
+            <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: lg ? 10.5 : 9, color: '#7d8893' }}>→ {ampsToAddInWindow(v.avgDailyKwh6mo, v.id === 'tesla' ? TESLA_WINDOW_HOURS : RIVIAN_WINDOW_HOURS, v.id === 'tesla' ? 5 : 0)}A/{v.id === 'tesla' ? TESLA_WINDOW_HOURS : RIVIAN_WINDOW_HOURS}H</span>
           </div>
           )}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 2, gridColumn: colOutside }}>
