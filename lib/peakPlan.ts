@@ -17,7 +17,10 @@ export const KW_PER_AMP = 240 / 1000;
 export const AMP_STEP = 2;
 const SHORT_USD_PER_PCT = 50;               // far above any demand cost: never short to save money
 const COST_EPS = 0.005;
-const FULL_WINDOW_HOURS = 8;
+// The Rivian's charge window, 00:00-11:00 (Penn 2026-12-12: keep charging through the morning, which
+// lowers the amps and so the night's grid peak). The Tesla keeps 8 h (chargePlan.ts CHARGE_WINDOW_HOURS).
+export const RIVIAN_WINDOW_HOURS = 11;
+const FULL_WINDOW_HOURS = RIVIAN_WINDOW_HOURS;
 export const PEAK_HORIZON_MAX = 7;           // nights planned together: through the next work stretch, at most this many
 export const BRUTE_FORCE_NIGHTS = 3;         // up to this many nights the full search runs; longer horizons use the DP
 const SOC_GRID_PCT = 0.5;                    // the DP's SoC step (rounded down: never counts charge it lacks)
@@ -31,7 +34,7 @@ export interface PeakNightIn {
 export interface PeakHorizonNight extends PeakNightIn {
   hours: number;            // charge hours that night
   usePct: number;           // the day's expected use in %, no margin
-  // A day off (Penn 2026-12-02): the night always charges, 8 A or more for the whole fixed 8 h; it is
+  // A day off (Penn 2026-12-02): the night always charges, 8 A or more for the whole fixed 11 h; it is
   // held only when 8 A for the whole window would run past the limit (never a partial night).
   offDay?: boolean;
 }
@@ -84,7 +87,7 @@ export function ampSteps(minAmps: number, maxAmps: number): number[] {
 const gainPct = (amps: number, hours: number, kwhPerPct: number) => (amps * KW_PER_AMP * hours) / kwhPerPct;
 
 // The amp choices for a night at `soc` (SoC at the night's start). A day off with the rule on must
-// charge (hold only when nothing fits), at an amp setting at `amps` when that amp setting for the whole fixed 8 h still fits under
+// charge (hold only when nothing fits), at an amp setting at `amps` when that amp setting for the whole fixed 11 h still fits under
 // the limit: charging stops at the limit, which would make it a partial night.
 function optionsFor(night: PeakHorizonNight, soc: number, p: PeakPlanInput, steps: number[], rule: boolean): Array<number | null> {
   if (!(night.hours > 0) || soc >= p.limitPct) return [null];

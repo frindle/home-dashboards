@@ -23,7 +23,7 @@
 //
 // Day keys are local 'YYYY-MM-DD' strings; they sort chronologically, so
 // `date < D` is "known before the night that plans day D".
-import { ampsFor, CHARGE_WINDOW_HOURS, dayTimeMs, EWMA_HALF_LIFE_DAYS, MIN_DAYS_PER_KIND, nightPlan, nightWindow, topUpLimitFor, WORK_RATE_HALF_LIFE_DAYS } from './chargePlan.ts';
+import { ampsFor, RIVIAN_WINDOW_HOURS, dayTimeMs, EWMA_HALF_LIFE_DAYS, MIN_DAYS_PER_KIND, nightPlan, nightWindow, topUpLimitFor, WORK_RATE_HALF_LIFE_DAYS } from './chargePlan.ts';
 import { KWH_PER_PCT_SEED } from './kwhPerPct.ts';
 import { localDate } from './rivianDailyUse.ts';
 
@@ -508,15 +508,15 @@ export function refitDateFor(startDate: string, date: string): string {
   return dateOf(s + Math.floor((dayNum(date) - s) / REFIT_DAYS) * REFIT_DAYS);
 }
 
-// Hours of the 00:00-08:00 window serving `date`: a work day is a shift
-// leaving 11:00 local (nightWindow ends the window at min(08:00, start - 1h),
-// so this is the full 8h), an off day has no shift. Taken from nightWindow so
+// Hours of the 00:00-11:00 window serving `date`: a work day is a shift
+// starting 12:45 local (nightWindow ends the window at min(11:00, start - 1h),
+// so this is the full 11h), an off day has no shift. Taken from nightWindow so
 // a future change to the window constants carries through.
 export function windowHoursFor(date: string, isWork: boolean): number {
   const day = dayNum(date);
-  const shifts = isWork ? [{ day, startMs: dayTimeMs(day, 11), endMs: dayTimeMs(day, 19) }] : [];
+  const shifts = isWork ? [{ day, startMs: dayTimeMs(day, 12, 45), endMs: dayTimeMs(day, 20) }] : [];
   const h = nightWindow(day, shifts).hours;
-  return h > 0 ? h : CHARGE_WINDOW_HOURS;
+  return h > 0 ? h : RIVIAN_WINDOW_HOURS;
 }
 
 // Each scoreable day is predicted from earlier data only; SoC is simulated

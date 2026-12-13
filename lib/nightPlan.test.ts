@@ -54,22 +54,22 @@ test('example: off night at 15%, day 10% -> reach 36% -> 16A', () => {
   assert.equal(p.amps, 16);
 });
 
-test('example: late shift ends 00:30, 20% -> planned from 00:50 (7.2h) -> 20A', () => {
+test('example: late shift ends 00:30, 20% -> planned from 00:50 (10.2h) -> 14A', () => {
   const shifts = [shift(D - 1, 17, 0, 0, 30), shift(D, 14, 30, 23, 0)];
   const w = nightWindow(D, [shifts[0]]);
-  assert.ok(Math.abs(w.hours - (8 - 50 / 60)) < 1e-9);
+  assert.ok(Math.abs(w.hours - (11 - 50 / 60)) < 1e-9);
   const p = nightPlan({ ...base, isWork: true, socPct: 20, usePct: USE, windowHours: w.hours });
-  assert.equal(p.amps, 20);
+  assert.equal(p.amps, 14);
 });
 
-test('example: the night before that late shift adds about 3 kWh (+2A)', () => {
+test('example: the night before that late shift adds about 2 kWh', () => {
   const shifts = [shift(D, 17, 0, 0, 30)];
   const next = nightWindow(D + 1, [{ ...shifts[0], day: D }]);
-  assert.ok(next.hours < 8 && next.hours > 7);
+  assert.ok(next.hours < 11 && next.hours > 10);
   const own = nightPlan({ ...base, isWork: true, socPct: 30, usePct: USE });
   const withNext = nightPlan({ ...base, isWork: true, socPct: 30, usePct: USE, next: { hours: next.hours, usePct: USE, isWork: true } });
-  assert.ok(withNext.bufferPct > 1.5 && withNext.bufferPct < 2.5);
-  assert.ok(Math.abs((withNext.kwh - own.kwh) - 3) < 0.6);
+  assert.ok(withNext.bufferPct > 1 && withNext.bufferPct < 2);
+  assert.ok(Math.abs((withNext.kwh - own.kwh) - 2.1) < 0.6);
   // With these inputs both nights plan 10 A: the extra ~3 kWh is absorbed because the lower step lands within
   // PLAN_SHORT_TOLERANCE_PCT of the need on the next-night side.
   assert.equal(withNext.amps! - own.amps!, 0, `${withNext.amps} vs ${own.amps}`);
@@ -107,13 +107,29 @@ test('heat cap: only plans without a floor top up to 60%; with the floor the car
   assert.equal(hot.endPct, mild.endPct);
 });
 
+test('nightWindow: the Rivian window ends at min(11:00, leave time), leave time = shift start - 1h', () => {
+  const end = (w: ReturnType<typeof nightWindow>) => new Date(w.endMs).toTimeString().slice(0, 5);
+  const workLeaving1145 = nightWindow(D, [shift(D, 12, 45, 21, 0)]);
+  assert.equal(end(workLeaving1145), '11:00');
+  assert.equal(workLeaving1145.hours, 11);
+  const ten = nightWindow(D, [shift(D, 10, 0, 18, 0)]);   // leaves 09:00, before 11:00
+  assert.equal(end(ten), '09:00');
+  assert.equal(ten.hours, 9);
+  const six = nightWindow(D, [shift(D, 6, 0, 14, 0)]);    // leaves 05:00: as before
+  assert.equal(end(six), '05:00');
+  assert.equal(six.hours, 5);
+  const off = nightWindow(D, []);
+  assert.equal(end(off), '11:00');
+  assert.equal(off.hours, 11);
+});
+
 test('nightWindow: conflict flag, fewest hours is the safe reading', () => {
   const w = nightWindow(D, [shift(D, 14, 30, 23, 0, 'a'), shift(D, 6, 30, 16, 0, 'b')]);
   assert.equal(w.conflict, true);
   assert.equal(w.readings.length, 2);
   assert.equal(w.hours, Math.min(...w.readings.map((r) => r.hours)));
   assert.equal(nightWindow(D, [shift(D, 14, 30, 23, 0)]).conflict, false);
-  assert.equal(nightWindow(D, []).hours, 8);
+  assert.equal(nightWindow(D, []).hours, 11);
 });
 
 test('planTonight: conflict picks the reading that needs the most amps', () => {

@@ -2,8 +2,8 @@
 //
 // The plan (lib/rivianPlan.ts: shift-aware night window, battery %, short-night
 // buffer, heat cap) and the one-off override (chargeOverride.ts) give the amps
-// for the 00:00-08:00 window. The daily plan is written in two slots: a
-// forecast from 08:15 and an update from 23:00 (rivianSchedule.ts writeSlot);
+// for the 00:00-11:00 window. The daily plan is written in two slots: a
+// forecast from 11:15 (after the window ends, so the running charge keeps its amps) and an update from 23:00 (rivianSchedule.ts writeSlot);
 // an override still writes right away, and inside the window only a raise is
 // allowed (override, late-start replan, a fixed shift conflict). Writing is
 // off unless RIVIAN_SCHEDULE_CONTROL=1: nothing is written to the car without
@@ -17,7 +17,7 @@
 // Driven by the /api/dashboard poll (every 30s from instrumentation.ts),
 // throttled to RUN_INTERVAL_MS; override changes force a run. Never throws.
 import { readConfig } from '@/lib/config';
-import { arrivalFloorOf, localDayNumber, type NeedEstimate, type TonightPlan } from '@/lib/chargePlan';
+import { arrivalFloorOf, localDayNumber, RIVIAN_WINDOW_END_HOUR, type NeedEstimate, type TonightPlan } from '@/lib/chargePlan';
 import type { LiveNeed } from '@/lib/needModels';
 import { recordPlan, recordShiftDays } from '@/lib/planInflux';
 import { dayKwhFromDays, overridePlan, type ChargeOverride, type OverridePlan } from '@/lib/chargeOverride';
@@ -74,8 +74,8 @@ async function maybeNudge(o: StoredOverride | null, plan: OverridePlan | null): 
   if (plan.raiseLimitTo !== null) parts.push(`Raise the charge limit to ${plan.raiseLimitTo}% in the Rivian app.`);
   if (!plan.feasible) {
     parts.push(plan.windows
-      ? `Only about ${Math.floor(plan.reachablePct)}% is reachable at ${RIVIAN_MAX_AMPS}A in the midnight-8am window before then.`
-      : 'There is no midnight-8am charge window before then.');
+      ? `Only about ${Math.floor(plan.reachablePct)}% is reachable at ${RIVIAN_MAX_AMPS}A in the midnight-11am window before then.`
+      : 'There is no midnight-11am charge window before then.');
   }
   if (!parts.length) return;
   const by = new Date(o.byMs).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' });
@@ -141,14 +141,14 @@ async function runOnce(now: number, arrived = false): Promise<RivianChargeStatus
     status.slot = slot;
 
     // The forecast (high + 3-hourly temps) is fetched once in a slot, then reused until it is for another day.
-    const serveDay = localDayNumber(now + (hour < 8 ? 0 : 24) * 3_600_000);
+    const serveDay = localDayNumber(now + (hour < RIVIAN_WINDOW_END_HOUR ? 0 : 24) * 3_600_000);
     if (slot !== null && store.forecast?.day !== serveDay) {
       const f = await fetchForecast(serveDay);
       if (f && (f.highF !== null || f.temps.length)) store.forecast = { day: serveDay, highF: f.highF, temps: f.temps };
     }
     const forecastHighF = store.forecast?.day === serveDay ? store.forecast.highF : null;
     const forecastTemps = store.forecast?.day === serveDay ? store.forecast.temps ?? [] : [];
-    const refreshCalendar = slot === 'update' || (store.conflictOpenDay !== null && hour < 8);
+    const refreshCalendar = slot === 'update' || (store.conflictOpenDay !== null && hour < RIVIAN_WINDOW_END_HOUR);
     const run = await rivianNightPlan(now, { refreshCalendar, forecastHighF, forecastTemps });
     if (run.calendar) void recordShiftDays(run.calendar.workDays, today, process.env, undefined, { shifts: run.calendar.shifts, timeOffDays: run.timeOffDays });
     const built = run.built;
@@ -203,7 +203,7 @@ async function runOnce(now: number, arrived = false): Promise<RivianChargeStatus
     status.overridePlan = activeOverride ? planFor(activeOverride) : null;
     await maybeNudge(status.override, status.overridePlan);
     // Off: fill to the car's limit by the end of the coming window. The day's expected driving
-    // before the window is only an estimate for the 08:15 write; the 23:00 write uses the real SoC.
+    // before the window is only an estimate for the 11:15 write; the 23:00 write uses the real SoC.
     const fill = off ? fillTarget(run.state?.chargeLimit, now, EV_WINDOW) : null;
     status.fill = fill ? planFor(fill) : null;
     const dailyAmps = off ? status.fill?.amps ?? null : plan?.amps ?? null;
@@ -213,7 +213,7 @@ async function runOnce(now: number, arrived = false): Promise<RivianChargeStatus
     // Late start: not charging by the planned start + 15 min, charging later.
     let replanAmps: number | null = null;
     let notChargingPush = false;
-    if (built && hour < 8) {
+    if (built && hour < RIVIAN_WINDOW_END_HOUR) {
       const w = built.result.window;
       const step = lateStartStep({
         nowMs: now, windowStartMs: w.startMs, windowEndMs: w.endMs, charging: !!run.state?.isCharging,
@@ -229,7 +229,7 @@ async function runOnce(now: number, arrived = false): Promise<RivianChargeStatus
     }
     // A conflict that was open and is now fixed may raise tonight's amps (never lower them).
     const fixed = !off && store.conflictOpenDay !== null && !status.conflict;
-    const fixRaiseAmps = fixed && (hour >= 23 || hour < 8) ? plan?.amps ?? null : null;
+    const fixRaiseAmps = fixed && (hour >= 23 || hour < RIVIAN_WINDOW_END_HOUR) ? plan?.amps ?? null : null;
 
     // Pushes (the missed-write ones only mean something with writing on).
     const lastEnd = run.shifts.filter((s) => s.day === today).reduce<number | null>((m, s) => (m === null || s.endMs > m ? s.endMs : m), null);
@@ -313,7 +313,7 @@ async function runOnce(now: number, arrived = false): Promise<RivianChargeStatus
     }
     store.conflictOpenDay = status.conflict && built ? built.serveDay : null;
 
-    // Once a day after 08:00: score the last served day against the plan (never throws).
+    // Once a day after the window ends (11:00): score the last served day against the plan (never throws).
     const cfg = readConfig();
     await runScorer(now, store, {
       workDays: run.workDays, floorPct: arrivalFloorOf(cfg.vehicles.rivian).arrivalFloorPct ?? 25,
@@ -403,7 +403,7 @@ async function runOnce(now: number, arrived = false): Promise<RivianChargeStatus
         }
         console.log(held
           ? `[rivian-charge] schedule held: ${amps}A for 1 minute at 00:00 every day, no charge tonight (${status.decision.reason})`
-          : `[rivian-charge] schedule set to ${amps}A 00:00-08:00 every day (${status.decision.reason})`);
+          : `[rivian-charge] schedule set to ${amps}A 00:00-11:00 every day (${status.decision.reason})`);
       }
     } else if (slot !== null && cur) {
       // up to date, or nothing to write for this window (0 usable hours)

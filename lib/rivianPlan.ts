@@ -2,7 +2,7 @@
 // (process-TZ local time) so node:test can load this file; the IO wrapper that
 // gathers the inputs is lib/rivianNightPlan.ts.
 import {
-  localDayNumber, nextUseDay, planTonight, plannedFor, topUpLimitFor,
+  localDayNumber, nextUseDay, RIVIAN_WINDOW_END_HOUR, planTonight, plannedFor, topUpLimitFor,
   type NeedEstimate, type Shift, type TonightResult,
 } from './chargePlan.ts';
 import type { PeakNightIn } from './peakPlan.ts';
@@ -67,7 +67,7 @@ export function socForPlan(
   if (soc === null) return null;
   const d = new Date(nowMs);
   const min = d.getHours() * 60 + d.getMinutes();
-  if (min < 8 * 60) return soc;
+  if (min < RIVIAN_WINDOW_END_HOUR * 60) return soc;
   const left = Math.max(0, todayUsePct - Math.max(0, drivenPct));
   if (min < 23 * 60) return Math.max(0, soc - left * margin);
   return plugged ? soc : Math.max(0, soc - Math.min(left, 0.5 * todayUsePct) * margin);

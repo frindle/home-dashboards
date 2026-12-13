@@ -66,11 +66,12 @@ test('tonightPlan: need plus half the gap beyond it; gap unknown -> need only', 
   assert.equal(tonightPlan({ dailyKwh: 2, packKwh: 82, minAmps: 5, maxAmps: 48, socPct: 79, limitPct: 80 }).tonightAmps, 5);
 });
 
-test('nextUseDay: the day the coming 00:00-08:00 charge is for', () => {
+test('nextUseDay: the day the coming 00:00-11:00 charge is for', () => {
   assert.equal(nextUseDay(Date.parse('2026-11-09T22:00:00-08:00')), day('2026-11-10'));   // tonight -> tomorrow
   assert.equal(nextUseDay(Date.parse('2026-11-10T03:00:00-08:00')), day('2026-11-10'));   // window running -> today
-  assert.equal(nextUseDay(Date.parse('2026-11-10T07:59:00-08:00')), day('2026-11-10'));
-  assert.equal(nextUseDay(Date.parse('2026-11-10T08:00:00-08:00')), day('2026-11-11'));   // window over -> tomorrow
+  assert.equal(nextUseDay(Date.parse('2026-11-10T08:30:00-08:00')), day('2026-11-10'));   // still charging at 08:30
+  assert.equal(nextUseDay(Date.parse('2026-11-10T10:59:00-08:00')), day('2026-11-10'));
+  assert.equal(nextUseDay(Date.parse('2026-11-10T11:00:00-08:00')), day('2026-11-11'));   // window over -> tomorrow
   assert.equal(localDayNumber(Date.parse('2026-11-10T23:59:00-08:00')), day('2026-11-10'));
 });
 

@@ -31,13 +31,16 @@
 //
 // Pure functions (relative .ts imports only), so node:test can load this file directly.
 import {
-  KW_PER_AMP, nightCostUsd, overKwOf, PEAK_HORIZON_MAX, planNights,
+  KW_PER_AMP, nightCostUsd, overKwOf, PEAK_HORIZON_MAX, planNights, RIVIAN_WINDOW_HOURS,
   type PeakChoice, type PeakHorizonNight, type PeakNightIn, type PeakPlanInput,
 } from './peakPlan.ts';
 
 export const CHARGE_VOLTS = 240;
 export const CHARGE_WINDOW_HOURS = 8;
-export const CHARGE_WINDOW_END_HOUR = 8;   // EV rate window is 00:00-08:00
+// The Tesla's window (tonightPlan) stays 00:00-08:00. The Rivian's runs to 11:00 (RIVIAN_WINDOW_HOURS), or
+// until it leaves for work if that is earlier.
+export const RIVIAN_WINDOW_END_HOUR = RIVIAN_WINDOW_HOURS;
+export { RIVIAN_WINDOW_HOURS };
 export const WORK_RATE_HALF_LIFE_DAYS = 30;
 export const MIN_DAYS_PER_KIND = 5;
 export const KWH_PER_AMP = (CHARGE_VOLTS * CHARGE_WINDOW_HOURS) / 1000; // 1.92 kWh per amp over 8h
@@ -72,10 +75,10 @@ export function localDayNumber(ms: number): number {
   return Math.round(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / DAY_MS);
 }
 
-// The day the coming overnight charge is for: the 00:00-08:00 window that
-// ends today serves today until 08:00, tonight's serves tomorrow after that.
+// The day the coming Rivian charge is for: the 00:00-11:00 window that
+// ends today serves today until 11:00, tonight's serves tomorrow after that.
 export function nextUseDay(nowMs: number): number {
-  return localDayNumber(nowMs + (24 - CHARGE_WINDOW_END_HOUR) * 3_600_000);
+  return localDayNumber(nowMs + (24 - RIVIAN_WINDOW_END_HOUR) * 3_600_000);
 }
 
 // Daily use series from the first session's day through the last session's
@@ -232,7 +235,7 @@ export function tonightPlan(p: TonightInput): TonightPlan {
 // ---------------------------------------------------------------------------
 // Shift-aware night plan, in battery % (EV charge plan #1/#2, Penn 2026-11-12).
 //
-// The car's schedule is always 00:00-08:00; the plan only *counts* the hours
+// The car's schedule is always 00:00-11:00; the plan only *counts* the hours
 // Penn can really charge in. The Rivian plan works in % and turns it into wall
 // kWh with kwhPerPct (measured at the charger, so it already holds pack size
 // and charging losses; the Tesla keeps tonightPlan above).
@@ -254,8 +257,8 @@ export function tonightPlan(p: TonightInput): TonightPlan {
 //  - Without a floor: work nights put back the day x margin (capped by the
 //    heat top-up), off nights the day plus half of the rest of the gap.
 //  - Never above the limit; a reach target above it sets raiseLimitTo.
-//  - Short-night buffer: when the next night has < 8 planned hours, tonight
-//    adds next need x hours lost / 8, if the limit has room.
+//  - Short-night buffer: when the next night has < 11 planned hours, tonight
+//    adds next need x hours lost / 11, if the limit has room.
 // A peak cap (EV charge plan #9b) belongs in ampsForNeed, the one place the
 // needed amps are computed.
 // ---------------------------------------------------------------------------
@@ -301,25 +304,25 @@ function distinctShifts(list: Shift[]): Shift[] {
   });
 }
 
-// The hours counted for the charge that serves `day` (the 00:00-08:00 window
+// The hours counted for the charge that serves `day` (the 00:00-11:00 window
 // on the morning of `day`): from the previous day's shift end + 20 min (never
-// before 00:00) to the day's shift start - 1h (never after 08:00). Several
+// before 00:00) to the day's shift start - 1h (never after 11:00). Several
 // shifts that disagree set `conflict` and give one reading each; the
 // top-level window is the safe one, the fewest hours.
 export function nightWindow(day: number, shifts: Shift[]): NightWindow {
   const midnight = dayTimeMs(day, 0);
-  const eight = dayTimeMs(day, 8);
+  const windowEnd = dayTimeMs(day, RIVIAN_WINDOW_END_HOUR);
   const today = distinctShifts(shifts.filter((s) => s.day === day));
   const prev = distinctShifts(shifts.filter((s) => s.day === day - 1 && s.endMs + HOME_BUFFER_MIN * MIN_MS > midnight));
   const starts = prev.length ? prev.map((s) => s.endMs + HOME_BUFFER_MIN * MIN_MS) : [midnight];
-  const ends = today.length ? today.map((s) => s.startMs - DEPART_BUFFER_MIN * MIN_MS) : [eight];
+  const ends = today.length ? today.map((s) => s.startMs - DEPART_BUFFER_MIN * MIN_MS) : [windowEnd];
   const readings: WindowReading[] = [];
   const seen = new Set<string>();
   for (const a of starts) {
     for (const b of ends) {
       const startMs = Math.max(midnight, a);
-      const endMs = Math.min(eight, b);
-      const hours = Math.max(0, Math.min(CHARGE_WINDOW_HOURS, (endMs - startMs) / HOUR_MS));
+      const endMs = Math.min(windowEnd, b);
+      const hours = Math.max(0, Math.min(RIVIAN_WINDOW_HOURS, (endMs - startMs) / HOUR_MS));
       const k = `${startMs}|${endMs}`;
       if (seen.has(k)) continue;
       seen.add(k);
@@ -387,7 +390,7 @@ export interface NightPlan {
   shortfallPct: number;       // what can't be put in at maxAmps (tonight + the short night)
   shortfall: boolean;
   // Penn 2026-12-02: a day-off night always charges, for the whole window at minAmps or more. It is
-  // held (offSkip) only when minAmps for the whole fixed 8 h would run past the limit; later nights
+  // held (offSkip) only when minAmps for the whole fixed 11 h would run past the limit; later nights
   // carry the need.
   offSkip: boolean;
   offSafety: OffSafety | null;   // set when a safety exception kept or changed an off-night charge
@@ -399,7 +402,7 @@ export interface PeakView {
   charge: boolean;                 // tonight should charge (false: no need to plug in; the schedule still holds minAmps)
   plannedAmps: Array<number | null>;   // tonight and the next nights, null = no charge
   morningPct: number[];
-  aimKw: number | null;            // forecast day peak outside 00:00-08:00 x margin: the line tonight aims to stay under
+  aimKw: number | null;            // forecast day peak outside the EV window x margin: the line tonight aims to stay under
   houseKw: number | null;          // the house's own night load
   headroomKw: number | null;       // room under the line (middle of the spread)
   evKw: number;                    // tonight's charger draw
@@ -489,7 +492,7 @@ export function floorNight(
 
 // Day-off nights (Penn 2026-12-02): "nights before days off need to charge at 8a or more if more is
 // required to meet our driving goal". The planner (peakPlan, withPeak) charges every such night for
-// the whole fixed 8 h window at 8 A or more, and holds it only when the limit can't take 8 A for
+// the whole fixed 11 h window at 8 A or more, and holds it only when the limit can't take 8 A for
 // the whole window. 'floor' / 'next-night' / 'week' mark a charge kept by a safety exception.
 export type OffSafety = 'floor' | 'next-night' | 'soc-unknown' | 'week' | 'limit';
 
@@ -517,11 +520,11 @@ export function nightPlan(p: NightPlanInput): NightPlan {
     const nextNeed = needFor({
       isWork: p.next.isWork, soc: after === null ? null : Math.max(0, after), limit, usePct: p.next.usePct, margin, floorPct, topUp,
     }).needPct;
-    const lost = Math.max(0, CHARGE_WINDOW_HOURS - p.next.hours);
+    const lost = Math.max(0, RIVIAN_WINDOW_HOURS - p.next.hours);
     if (lost > 0 && soc !== null && limit !== null) {
       const room = Math.max(0, limit - (soc + own.needPct));
       const canCharge = Math.max(0, tonightMaxPct - own.needPct);
-      bufferPct = Math.min((nextNeed * lost) / CHARGE_WINDOW_HOURS, room, canCharge);
+      bufferPct = Math.min((nextNeed * lost) / RIVIAN_WINDOW_HOURS, room, canCharge);
     }
     nextShort = Math.max(0, nextNeed - maxPct(Math.max(0, p.next.hours)) - bufferPct);
   }
@@ -661,14 +664,14 @@ export function horizonNights(day: number, workDays: Set<number> | null): number
 }
 
 // Day-off night with no peak forecast (Penn 2026-12-02): the same rule as the planner. If minAmps for
-// the whole fixed 8 h fits under the limit, charge at least that much, the target at that morning;
+// the whole fixed 11 h fits under the limit, charge at least that much, the target at that morning;
 // otherwise hold (offSkip) unless the night has a need of its own.
 export function offNightWithoutPeak(
   plan: NightPlan, soc: number, limit: number, kwhPerPct: number, minAmps: number, maxAmps: number,
 ): NightPlan {
   const hours = plan.windowHours;
   if (!(hours > 0)) return plan;
-  const bankPct = (minAmps * (CHARGE_VOLTS / 1000) * CHARGE_WINDOW_HOURS) / kwhPerPct;
+  const bankPct = (minAmps * (CHARGE_VOLTS / 1000) * RIVIAN_WINDOW_HOURS) / kwhPerPct;
   if (soc + bankPct > limit + 1e-9) {
     return plan.needPct > 1e-9 ? plan : { ...plan, offSkip: true };
   }
