@@ -1,11 +1,14 @@
 import { readFileSync, writeFileSync, existsSync } from 'fs';
 import { join } from 'path';
 import { readConfig, writeConfig } from './config';
+import { ecobeeLine, type HaClimateState } from './ecobeeInflux.ts';
+import { writeInfluxLines } from './driveLogInflux.ts';
 
 // Background sync: mirror the ecobee thermostat's Vacation state (surfaced by
 // Home Assistant as climate.<entity>.preset_mode === "vacation") onto the
 // dashboard's existing Vacation Mode privacy switch. HA owns the ecobee OAuth;
 // this only READS one entity from HA's REST API and edge-toggles vacationMode.
+// Each poll also writes the climate reading to Influx (lib/ecobeeInflux.ts).
 //
 // EDGE-TRIGGERED on purpose: we write config ONLY when the ecobee vacation
 // state changes (or on first run, to align to reality once). Between ecobee
@@ -79,8 +82,9 @@ export async function syncEcobeeVacation(): Promise<SyncResult> {
     });
     clearTimeout(t);
     if (!res.ok) return { error: `HA ${res.status} for ${entity}` };
-    const body = await res.json() as { attributes?: { preset_mode?: string } };
-    preset = body?.attributes?.preset_mode;
+    const body = await res.json() as HaClimateState;
+    preset = typeof body?.attributes?.preset_mode === 'string' ? body.attributes.preset_mode : undefined;
+    await writeInfluxLines([ecobeeLine(entity, body, Date.now())]); // never throws; no-op without INFLUX_*
   } catch (e) {
     // HA unreachable / timeout — leave vacationMode untouched, try again next tick
     return { error: `HA fetch failed: ${e instanceof Error ? e.message : String(e)}` };
