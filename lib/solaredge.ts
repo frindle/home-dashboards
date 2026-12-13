@@ -104,7 +104,7 @@ function readRegisters(host: string, port: number, unitId: number, address: numb
 
     socket.once('error', e => { clearTimeout(timer); cleanup(); reject(e); });
     socket.on('data', chunk => {
-      buf = Buffer.concat([buf, chunk]);
+      buf = Buffer.concat([buf, chunk as Buffer]);
       // Modbus/TCP response header is 9 bytes (MBAP + unit + fc + bytecount),
       // followed by N*2 bytes of register data.
       if (buf.length < 9) return;
