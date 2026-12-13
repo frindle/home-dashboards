@@ -658,9 +658,11 @@ export async function setChargingAmps(vin: string, amps: number): Promise<boolea
 }
 
 // House load (W) from the energy site's cached live_status; null when unknown.
+// A site with only Wall Connectors (no Gateway) reports load_power as 0, which would make all
+// solar production look like surplus, so a non-positive reading counts as unknown.
 export async function readSiteLoadW(siteId: string): Promise<number | null> {
   const s = await getLiveStatus(siteId);
-  return typeof s?.load_power === 'number' ? s.load_power : null;
+  return typeof s?.load_power === 'number' && s.load_power > 0 ? s.load_power : null;
 }
 
 export async function lockDoors(vin: string): Promise<boolean> {
