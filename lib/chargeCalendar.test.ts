@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CHARGE_CAL_DAYS, projectNights, type CalDayIn, type ProjectInput } from './chargeCalendar.ts';
-import { dayTimeMs, type Shift } from './chargePlan.ts';
+import { dayTimeMs, planTonight, type Shift } from './chargePlan.ts';
 import { milesForPct, needUsePct, pctForMiles } from './tripPlan.ts';
 import { validNeed } from './tripStore.ts';
 
@@ -17,13 +17,13 @@ const base = (days: CalDayIn[], over: Partial<ProjectInput> = {}): ProjectInput 
 test('projection: plugs in only when the morning must be raised; sawtooth carries the SoC', () => {
   const n = projectNights(base(mk(5)));
   assert.equal(n.length, 5);
-  assert.equal(n[0].charge, false);                      // 60% already covers 25 + 12 x 1.1
+  assert.equal(n[0].charge, false);                      // day off, 8 A for the window would pass the 70% limit: a hold
   assert.equal(n[0].morningPct, 60);
   assert.ok(Math.abs(n[0].arrivalPct! - 48) < 1e-9);
   assert.equal(n[1].socIn, n[0].arrivalPct);
-  assert.ok(n.some((x) => x.charge));                    // 60 falls, so a charge shows up
+  assert.ok(n.some((x) => x.charge));                    // 48 leaves room, so a 12 A night shows up
   for (const x of n) {
-    if (x.charge) { assert.ok(x.amps! >= 8); assert.ok(x.morningPct! <= 70 + 1e-9); assert.ok(x.addedPct > 0); }
+    if (x.charge) { assert.ok(x.amps! >= 12); assert.ok(x.morningPct! <= 70 + 1e-9); assert.ok(x.addedPct > 0); }
     else assert.equal(x.addedPct, 0);
   }
   assert.ok(n.every((x) => x.arrivalPct! >= 25 - 1e-6 || x.shortfall));
@@ -57,4 +57,22 @@ test('typed need helpers: pct as typed, miles through the high, 0 rejected', () 
   assert.equal(milesForPct(pctForMiles(60, 70), 70), 60);
   assert.equal(validNeed({ value: 0, unit: 'mi' }), null);
   assert.deepEqual(validNeed({ value: 12.4, unit: 'mi' }), { value: 12, unit: 'mi' });
+});
+
+test('projection matches planTonight run night by night (look-ahead spread, day-off bank, 12 A floor)', () => {
+  const E0 = Math.round(Date.parse('2026-12-13T00:00:00Z') / 86_400_000);
+  const work = [false, true, true, true, true, true, false, false, true, true, true, true, true, false];
+  const use = [10, 22, 22, 22, 22, 22, 10, 40, 22, 22, 22, 22, 22, 10];
+  const days: CalDayIn[] = work.map((w, i) => ({ day: E0 + i, isWork: w, away: false, usePct: use[i], useSource: 'typed', highF: 60, tripMiles: null }));
+  const input = base(days, { startSocPct: 50 });
+  const n = projectNights(input);
+  const workDays = new Set(days.filter((d) => d.isWork).map((d) => d.day));
+  const usePctByDay = Object.fromEntries(days.map((d) => [d.day, d.usePct]));
+  n.forEach((night, i) => {
+    const r = planTonight({ day: days[i].day, shifts: [], workDays, usePctWork: 0, usePctOff: 0, usePctByDay, socPct: night.socIn, limitPct: 70, margin: 1.1, floorPct: 25, kwhPerPct: 1.44, minAmps: 8, maxAmps: 48 }).plan;
+    const expect = r.amps !== null && r.totalPct > 0.5 ? r.amps : null;
+    assert.equal(night.amps, expect, `night ${i}`);
+    if (night.amps !== null) assert.ok(night.amps >= 12 || r.offSkip, `night ${i} floor`);
+  });
+  console.log('projected amps 12-13..12-26:', n.map((x) => x.amps).join(' '));
 });

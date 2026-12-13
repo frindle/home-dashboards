@@ -7,7 +7,7 @@
 // the nights that need a charge (it then runs the whole window at those amps) and left unplugged
 // on the others, and each day uses its expected amount (no margin). Night 0 is the plan the
 // controller writes tonight, passed in as is.
-import { CHARGE_VOLTS, nightPlan, nightWindow, type NightPlan, type Shift } from './chargePlan.ts';
+import { CHARGE_VOLTS, MAX_SPREAD_DAYS, floorNight, nightPlan, nightWindow, offNightWithoutPeak, spreadNight, type NightPlan, type Shift } from './chargePlan.ts';
 
 export const CHARGE_CAL_DAYS = 14;   // days on the calendar (and how far ahead a need can be typed)
 
@@ -75,7 +75,20 @@ function planNight(p: ProjectInput, i: number, soc: number | null): NightPlan {
     }
   }
   const rank = (x: NightPlan) => (x.amps === null ? -1 : x.amps);
-  return plans.reduce((b, x) => (rank(x) > rank(b) || (rank(x) === rank(b) && x.totalPct > b.totalPct) ? x : b), plans[0]);
+  let plan = plans.reduce((b, x) => (rank(x) > rank(b) || (rank(x) === rank(b) && x.totalPct > b.totalPct) ? x : b), plans[0]);
+  // The same post-steps as planTonight's non-peak path: look-ahead spread, day-off bank, 12 A floor.
+  const limit = p.limitPct;
+  const floor = typeof p.floorPct === 'number' && p.floorPct > 0 ? p.floorPct : null;
+  if (soc !== null && limit !== null) {
+    if (floor !== null) {
+      const margin = p.margin >= 1 ? p.margin : 1;
+      const uses = p.days.slice(i, i + MAX_SPREAD_DAYS).map((x) => x.usePct);
+      plan = spreadNight(plan, soc, limit, floor, margin, uses, p.kwhPerPct, p.minAmps, p.maxAmps);
+    }
+    if (!d.isWork) plan = offNightWithoutPeak(plan, soc, limit, p.kwhPerPct, p.minAmps, p.maxAmps);
+    plan = floorNight(plan, soc, limit, p.kwhPerPct, p.maxAmps);
+  }
+  return plan;
 }
 
 export function projectNights(p: ProjectInput): CalNight[] {
@@ -89,7 +102,7 @@ export function projectNights(p: ProjectInput): CalNight[] {
     const hours = d.away ? 0 : plan.windowHours;
     // Needs a charge: the plan's own need or its short-night buffer (what the arrival push asks for).
     // Night 0 with the demand planner on: its own call on whether to plug in.
-    const needed = hours > 0 && plan.amps !== null && (i === 0 && plan.peak ? plan.peak.charge : plan.totalPct > 0.5);
+    const needed = hours > 0 && plan.amps !== null && !plan.offSkip && (i === 0 && plan.peak ? plan.peak.charge : plan.totalPct > 0.5);
     const charge = soc === null ? null : needed;
     const amps = charge ? plan.amps : null;
     const added = soc === null || !amps ? 0 : Math.max(0, Math.min(Math.max(limit, soc), soc + pct(amps, hours, p.kwhPerPct)) - soc);
