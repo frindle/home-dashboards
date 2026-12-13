@@ -652,6 +652,19 @@ export async function stopCharging(vin: string): Promise<boolean> {
   return (res as { result?: boolean } | null)?.result ?? false;
 }
 
+export async function setChargingAmps(vin: string, amps: number): Promise<boolean> {
+  const res = await fleetPost<{ result?: boolean }>(`/api/1/vehicles/${vin}/command/set_charging_amps`, { charging_amps: amps });
+  return res?.result === true;
+}
+
+// House load (W) from the energy site's cached live_status; null when unknown.
+// A site with only Wall Connectors (no Gateway) reports load_power as 0, which would make all
+// solar production look like surplus, so a non-positive reading counts as unknown.
+export async function readSiteLoadW(siteId: string): Promise<number | null> {
+  const s = await getLiveStatus(siteId);
+  return typeof s?.load_power === 'number' && s.load_power > 0 ? s.load_power : null;
+}
+
 export async function lockDoors(vin: string): Promise<boolean> {
   const res = await fleetPost<{ result?: boolean }>(`/api/1/vehicles/${vin}/command/door_lock`, {});
   return (res as { result?: boolean } | null)?.result ?? false;

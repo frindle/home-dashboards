@@ -128,6 +128,8 @@ export interface AppConfig {
   // deliberately: a visible indicator would announce that the owner is away,
   // defeating the purpose. Persists in config.json.
   vacationMode: boolean;
+  // Tesla solar-surplus charging (lib/teslaSolar.ts). Off by default.
+  solarCharging: { enabled: boolean; nightSocFloorPct: number };
 }
 
 const DEFAULT_CONFIG: AppConfig = {
@@ -218,6 +220,7 @@ const DEFAULT_CONFIG: AppConfig = {
     channel: 0,
   },
   vacationMode: false,
+  solarCharging: { enabled: false, nightSocFloorPct: 50 },
 };
 
 function configPath(): string {

@@ -8,6 +8,7 @@ import {
   setChargeLimit,
   startCharging,
   stopCharging,
+  setChargingAmps,
   lockDoors,
   unlockDoors,
   startClimate,
@@ -39,6 +40,7 @@ type CommandName =
   | 'wake'
   | 'charge_start'
   | 'charge_stop'
+  | 'set_charging_amps'
   | 'set_charge_limit'
   | 'lock'
   | 'unlock'
@@ -62,6 +64,14 @@ export async function POST(req: NextRequest) {
       case 'charge_stop':
         result = await stopCharging(vin);
         break;
+      case 'set_charging_amps': {
+        const amps = params?.amps;
+        if (typeof amps !== 'number' || !Number.isInteger(amps) || amps < 5 || amps > 32) {
+          return Response.json({ error: 'amps must be an integer between 5 and 32' }, { status: 400 });
+        }
+        result = await setChargingAmps(vin, amps);
+        break;
+      }
       case 'set_charge_limit': {
         const percent = params?.percent;
         if (typeof percent !== 'number' || !Number.isFinite(percent) || percent < 50 || percent > 100) {
