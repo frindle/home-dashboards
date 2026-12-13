@@ -44,6 +44,7 @@ export const KWH_PER_AMP = (CHARGE_VOLTS * CHARGE_WINDOW_HOURS) / 1000; // 1.92 
 export const EWMA_HALF_LIFE_DAYS = 7;
 export const CATCH_UP_NIGHTS = 2;
 export const MAX_SPREAD_DAYS = 7;
+export const NIGHT_FLOOR_AMPS = 12;   // owner 2026-12-12: flatten nightly amps, a charging night runs at 12 A or more
 // A session that starts before 06:00 local is the previous evening's charge.
 export const USE_DAY_SHIFT_HOURS = 6;
 // Daily use comes from wall-side kWh, the SoC gap is pack-side. L2 charging
@@ -469,6 +470,23 @@ export function spreadNight(
   };
 }
 
+// Raise a charging night to NIGHT_FLOOR_AMPS (clamped to maxAmps). Holds (offSkip), no-amps nights
+// and a full car are untouched; the car's own limit still stops the night, so totalPct is capped there.
+export function floorNight(
+  plan: NightPlan, soc: number, limit: number, kwhPerPct: number, maxAmps: number, floorAmps = NIGHT_FLOOR_AMPS,
+): NightPlan {
+  const hours = plan.windowHours;
+  if (plan.amps === null || plan.offSkip || !(hours > 0) || !(soc < limit)) return plan;
+  const amps = Math.min(maxAmps, Math.max(plan.amps, floorAmps));
+  if (amps === plan.amps) return plan;
+  const gain = (amps * (CHARGE_VOLTS / 1000) * hours) / kwhPerPct;
+  const totalPct = Math.max(plan.totalPct, Math.min(gain, limit - soc));
+  return {
+    ...plan, amps, totalPct, bufferPct: Math.max(0, totalPct - plan.needPct), targetPct: soc + totalPct, kwh: totalPct * kwhPerPct,
+    endPct: Math.max(soc, Math.min(limit, soc + gain)),
+  };
+}
+
 // Day-off nights (Penn 2026-12-02): "nights before days off need to charge at 8a or more if more is
 // required to meet our driving goal". The planner (peakPlan, withPeak) charges every such night for
 // the whole fixed 8 h window at 8 A or more, and holds it only when the limit can't take 8 A for
@@ -625,6 +643,7 @@ export function planTonight(p: TonightInputs): TonightResult {
       plan = spreadNight(plan, p.socPct, limit, floor, margin, uses, p.kwhPerPct, p.minAmps, p.maxAmps);
     }
     if (!isWork) plan = offNightWithoutPeak(plan, p.socPct, limit, p.kwhPerPct, p.minAmps, p.maxAmps);
+    plan = floorNight(plan, p.socPct, limit, p.kwhPerPct, p.maxAmps);
   }
   return { day: p.day, isWork, window, nextWindow, conflict: window.conflict || nextWindow.conflict, plan, readings, peakInput };
 }
