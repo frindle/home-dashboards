@@ -5,7 +5,7 @@ import { mkdtempSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import {
-  buildInfluxLines, escFieldString, escMeasurement, escTag, flatten, lineProtocol, readRawSources,
+  buildInfluxLines, escFieldString, escMeasurement, escTag, flatten, lineProtocol, readRawSources, type FieldValue,
 } from './metricsExport.ts';
 
 const VIN = '5YJ3E1EA3PF609276';
@@ -69,7 +69,7 @@ test('numbers are floats (no i suffix), booleans are bools, enums are strings', 
   assert.equal(f.get('gearStatus'), 'park');
   assert.ok(!f.has('e'), 'free-form strings dropped');
   assert.ok(!f.has('n') && !f.has('inf'));
-  const line = lineProtocol('m', {}, new Map([['x', 55], ['y', true], ['z', 'park']]));
+  const line = lineProtocol('m', {}, new Map<string, FieldValue>([['x', 55], ['y', true], ['z', 'park']]));
   assert.equal(line, 'm x=55,y=true,z="park"');
   assert.ok(!/\di[ ,]/.test(line!), 'no integer suffix');
 });
