@@ -227,7 +227,7 @@ test('buildRivianPlan: no history -> null; with history, tomorrow work day plans
   assert.equal(b.serveDay, tomorrow);
   assert.equal(b.result.isWork, true);
   assert.equal(b.socUsed, 30);
-  assert.equal(b.result.plan.amps, 12);   // 10 A for tomorrow alone; the days off after it (14 kWh each) bank ahead
+  assert.equal(b.result.plan.amps, 10);   // 10 A for tomorrow alone (above the 8 A floor)
   const hot = buildRivianPlan({ ...common, est, forecastHighF: 95 })!;   // a hot day plans the same: the car's limit is the stop
   assert.equal(hot.result.plan.amps, b.result.plan.amps);
 });

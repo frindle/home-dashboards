@@ -47,7 +47,8 @@ export const KWH_PER_AMP = (CHARGE_VOLTS * CHARGE_WINDOW_HOURS) / 1000; // 1.92 
 export const EWMA_HALF_LIFE_DAYS = 7;
 export const CATCH_UP_NIGHTS = 2;
 export const MAX_SPREAD_DAYS = 7;
-export const NIGHT_FLOOR_AMPS = 12;   // owner 2026-12-12: flatten nightly amps, a charging night runs at 12 A or more
+// 2026-12-12: owner dropped the 12 A floor; the 11:00 window does the flattening and 8 A saves about $9/yr
+export const NIGHT_FLOOR_AMPS = 8;   // = RIVIAN_MIN_AMPS: a charging night runs at the car's minimum or more
 // A session that starts before 06:00 local is the previous evening's charge.
 export const USE_DAY_SHIFT_HOURS = 6;
 // Daily use comes from wall-side kWh, the SoC gap is pack-side. L2 charging

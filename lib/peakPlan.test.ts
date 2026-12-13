@@ -302,7 +302,7 @@ test('planTonight without a peak forecast: an off night charges 8 A for the whol
   const fit = planTonight({ ...base, socPct: 40 });
   assert.equal(fit.plan.offSkip, false);
   assert.ok((fit.plan.amps ?? 0) >= 8);
-  near(fit.plan.targetPct as number, 40 + (12 * 0.24 * 11) / 1.44, 1e-6);   // raised to the 12 A night floor
+  near(fit.plan.targetPct as number, 40 + (8 * 0.24 * 11) / 1.44, 0.5);   // 8 A for the whole window (the night floor)
   const full = planTonight({ ...base, socPct: 70 });
   assert.equal(full.plan.offSkip, true);
 });

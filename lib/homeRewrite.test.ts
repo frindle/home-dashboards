@@ -29,7 +29,7 @@ test('last night: estimated 34.1% wrote 14 A, at home 39.2% rewrites once to 8 A
   const noAhead = { useOverride: { work: 21.6, off: 0 } };   // no later driving: isolates the tonight-only tolerance
   const real = planFrom(at('2026-12-04T23:40:00-08:00'), 39.2, noAhead);
   assert.equal(real.result.readings[0].amps, 8);   // 10 A before the tolerance: 8 A lands 0.2 points short
-  assert.equal(real.result.plan.amps, 12);         // then the 12 A night floor
+  assert.equal(real.result.plan.amps, 8);          // the night floor is 8 A, no raise
 
   const store = { rewritten: null as number | null, carAmps: 14 };
   const base: HomeRewriteInput = {
@@ -44,9 +44,9 @@ test('last night: estimated 34.1% wrote 14 A, at home 39.2% rewrites once to 8 A
     if (r.amps !== null) { store.rewritten = serveDay; store.carAmps = r.amps; }
     return r;
   };
-  assert.equal(poll().amps, 12);
+  assert.equal(poll().amps, 8);
   assert.equal(poll({ nowMs: at('2026-12-04T23:55:00-08:00') }).amps, null);   // second poll: no write
-  assert.equal(store.carAmps, 12);
+  assert.equal(store.carAmps, 8);
 });
 
 test('first poll after deploy (no basis kept for last night): before the window it rewrites once', () => {

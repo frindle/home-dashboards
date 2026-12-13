@@ -76,7 +76,7 @@ function planNight(p: ProjectInput, i: number, soc: number | null): NightPlan {
   }
   const rank = (x: NightPlan) => (x.amps === null ? -1 : x.amps);
   let plan = plans.reduce((b, x) => (rank(x) > rank(b) || (rank(x) === rank(b) && x.totalPct > b.totalPct) ? x : b), plans[0]);
-  // The same post-steps as planTonight's non-peak path: look-ahead spread, day-off bank, 12 A floor.
+  // The same post-steps as planTonight's non-peak path: look-ahead spread, day-off bank, night floor.
   const limit = p.limitPct;
   const floor = typeof p.floorPct === 'number' && p.floorPct > 0 ? p.floorPct : null;
   if (soc !== null && limit !== null) {
