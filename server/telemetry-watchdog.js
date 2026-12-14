@@ -28,7 +28,7 @@ function log(...args) {
   console.log(`[telemetry-watchdog]`, ...args);
 }
 
-log(`started; home silence ${HOME_SILENCE_MS/3600000}h, away ${AWAY_SILENCE_MS/3600000}h`);
+if (require.main === module) log(`started; home silence ${HOME_SILENCE_MS/3600000}h, away ${AWAY_SILENCE_MS/3600000}h`);
 
 function readState() {
   try {
@@ -67,6 +67,17 @@ function pushover(title, message) {
   }
 }
 
+// null = the check itself failed (HTTP error, timeout, unreadable body): unknown, not "down".
+function parseSyncResponse(status, data) {
+  if (status !== 200) return null;
+  try {
+    const r = JSON.parse(data).response;
+    return r ? { synced: r.synced === true, limitReached: r.limit_reached === true } : null;
+  } catch (e) {
+    return null;
+  }
+}
+
 function checkSynced(vin, token) {
   return new Promise((resolve) => {
     const url = `https://localhost:${PROXY_PORT}/api/1/vehicles/${vin}/fleet_telemetry_config`;
@@ -85,26 +96,21 @@ function checkSynced(vin, token) {
       let data = '';
       res.on('data', chunk => { data += chunk; });
       res.on('end', () => {
-        try {
-          const body = JSON.parse(data);
-          const synced = body.response?.synced === true;
-          const limitReached = body.response?.limit_reached === true;
-          resolve({ synced, limitReached });
-        } catch (e) {
-          console.warn('[telemetry-watchdog] sync check parse failed:', e.message);
-          resolve({ synced: false, limitReached: false });
-        }
+        const result = parseSyncResponse(res.statusCode, data);
+        if (!result) log(`sync check failed: HTTP ${res.statusCode}`);
+        resolve(result);
       });
     });
 
-    req.on('error', () => { 
-      // Best-effort - failure should not break the watchdog
-      resolve({ synced: false, limitReached: false }); 
+    req.on('error', (e) => {
+      log(`sync check failed: ${e.message}`);
+      resolve(null);
     });
     
     req.on('timeout', () => {
       req.destroy();
-      resolve({ synced: false, limitReached: false });
+      log('sync check failed: timeout');
+      resolve(null);
     });
 
     req.end();
@@ -170,7 +176,10 @@ async function evaluate() {
     return;
   }
 
-  const { synced, limitReached } = await checkSynced(vin, token);
+  const check = await checkSynced(vin, token);
+  // A failed check proves nothing: keep the last health file, no alert, try again next round.
+  if (!check) return;
+  const { synced, limitReached } = check;
 
   const health = {
     syncedOk: synced,
@@ -223,6 +232,10 @@ async function evaluate() {
   }
 }
 
-// Run evaluate once at startup, then on interval
-evaluate().catch(e => console.warn('[telemetry-watchdog] initial evaluation failed:', e.message));
-setInterval(evaluate, CHECK_INTERVAL_MS);
+module.exports = { parseSyncResponse };
+
+if (require.main === module) {
+  // Run evaluate once at startup, then on interval
+  evaluate().catch(e => console.warn('[telemetry-watchdog] initial evaluation failed:', e.message));
+  setInterval(evaluate, CHECK_INTERVAL_MS);
+}
