@@ -50,7 +50,7 @@ export const MAX_SPREAD_DAYS = 7;
 // 2026-12-12: owner dropped the 12 A floor; the 11:00 window does the flattening and 8 A saves about $9/yr
 // (demand charge on only; off, a night at or under the daily limit runs at maxAmps, see floorNight)
 export const NIGHT_FLOOR_AMPS = 8;
-export const DAILY_LIMIT_PCT = 70;   // the car's daily charge limit; above it the night is a trip charge   // = RIVIAN_MIN_AMPS: a charging night runs at the car's minimum or more
+export const DAILY_LIMIT_PCT = 70;   // the car's daily charge limit; above it the night is a trip charge
 // A session that starts before 06:00 local is the previous evening's charge.
 export const USE_DAY_SHIFT_HOURS = 6;
 // Daily use comes from wall-side kWh, the SoC gap is pack-side. L2 charging
@@ -498,7 +498,7 @@ export function floorNight(
 
 // Day-off nights (Penn 2026-12-02): "nights before days off need to charge at 8a or more if more is
 // required to meet our driving goal". The planner (peakPlan, withPeak) charges every such night for
-// the whole fixed window window at 8 A or more, and holds it only when the limit can't take 8 A for
+// the whole fixed window at 8 A or more, and holds it only when the limit can't take 8 A for
 // the whole window. 'floor' / 'next-night' / 'week' mark a charge kept by a safety exception.
 export type OffSafety = 'floor' | 'next-night' | 'soc-unknown' | 'week' | 'limit';
 

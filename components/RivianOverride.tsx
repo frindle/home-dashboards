@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from 'react';
 
 interface Status {
   daily: { tonightAmps: number } | null;
+  windowHours?: number;   // the Rivian window, 8 or 11 h (lib/rivianChargeControl.ts)
   // Rev 18: what the demand planner did with tonight (lib/chargePlan.ts PeakView).
   night: { peak?: { charge: boolean; plannedAmps: Array<number | null>; aimKw: number | null; houseKw: number | null; evKw: number; overKw: number; costUsd: number } | null } | null;
   override: { targetPct: number; byMs: number } | null;
@@ -84,7 +85,7 @@ export function RivianOverride() {
     <div style={{ background: '#161c22', border: '1px solid rgba(255,255,255,0.06)', borderRadius: 13, padding: '10px 15px', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12 }}>
       <span style={{ fontFamily: MONO, fontSize: 9.5, letterSpacing: '0.1em', color: MUTED }}>RIVIAN CHARGE</span>
       <span style={{ fontFamily: MONO, fontSize: 12 }}>
-        {tonight != null ? `${tonight}A 00:00–${process.env.DEMAND_CHARGE === '1' ? '11' : '08'}:00` : '—'}
+        {tonight != null ? `${tonight}A 00:00–${String(s?.windowHours ?? 8).padStart(2, '0')}:00` : '—'}
         <span style={{ color: MUTED }}>
           {o ? ` · override ${o.targetPct}% by ${fmtBy(o.byMs)}${p && p.windows > 1 ? ` (${p.windows} nights)` : ''}` : ' · daily plan'}
           {s?.car ? ` · car set to ${s.car.amperage}A ${hhmm(s.car.startTime)}–${hhmm(s.car.startTime + s.car.duration)}` : ''}

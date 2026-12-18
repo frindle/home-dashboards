@@ -51,6 +51,7 @@ export interface RivianChargeStatus {
   daily: TonightPlan | null;     // tonight's kWh and amps, in the shape the UI reads
   night: NightPlan | null;       // the full night plan (window hours, buffer, shortfall...)
   conflict: boolean;
+  windowHours: number;           // the Rivian window, 8 h or 11 h (DEMAND_CHARGE), for the UI
   slot: Slot | null;
   override: StoredOverride | null;
   overridePlan: OverridePlan | null;
@@ -115,7 +116,7 @@ async function serveRoomFor(
 
 async function runOnce(now: number, arrived = false): Promise<RivianChargeStatus> {
   const status: RivianChargeStatus = {
-    atMs: now, dailyNeedKwh: null, need: null, need7: null, daily: null, night: null, conflict: false, slot: null,
+    atMs: now, dailyNeedKwh: null, need: null, need7: null, daily: null, night: null, conflict: false, windowHours: RIVIAN_WINDOW_END_HOUR, slot: null,
     override: null, overridePlan: null, controlEnabled: process.env.RIVIAN_SCHEDULE_CONTROL === '1',
     car: null, decision: null, wrote: null, homeRewriteAmps: null, hold: false, noNeed: null, pluggedIn: null, kwhPerPct: null, error: null,
     forecastOff: false, fill: null,

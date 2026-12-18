@@ -2,8 +2,6 @@ import type { NextConfig } from 'next';
 
 const nextConfig: NextConfig = {
   output: 'standalone',
-  // Lets client components show the Rivian window that DEMAND_CHARGE selects (lib/peakPlan.ts).
-  env: { DEMAND_CHARGE: process.env.DEMAND_CHARGE ?? '' },
   async rewrites() {
     return [
       {
