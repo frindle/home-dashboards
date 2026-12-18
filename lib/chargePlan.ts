@@ -487,13 +487,15 @@ export function floorNight(
   if (plan.amps === null || plan.offSkip || !(hours > 0) || !(soc < limit)) return plan;
   // Demand charge off: a night with nothing to put in stays as planned (the plug-in rule holds it).
   if (floorAmps === undefined && !demandChargeOn() && !(plan.totalPct > 1e-9)) return plan;
-  const floor = floorAmps ?? (!demandChargeOn() && limit <= DAILY_LIMIT_PCT ? maxAmps : NIGHT_FLOOR_AMPS);
+  // The fill to the limit is not a requirement: bufferPct (the plug-in rule's reach + buffer) stays as planned.
+  const fill = floorAmps === undefined && !demandChargeOn() && limit <= DAILY_LIMIT_PCT;
+  const floor = floorAmps ?? (fill ? maxAmps : NIGHT_FLOOR_AMPS);
   const amps = Math.min(maxAmps, Math.max(plan.amps, floor));
   if (amps === plan.amps) return plan;
   const gain = (amps * (CHARGE_VOLTS / 1000) * hours) / kwhPerPct;
   const totalPct = Math.max(plan.totalPct, Math.min(gain, limit - soc));
   return {
-    ...plan, amps, totalPct, bufferPct: Math.max(0, totalPct - plan.needPct), targetPct: soc + totalPct, kwh: totalPct * kwhPerPct,
+    ...plan, amps, totalPct, bufferPct: fill ? plan.bufferPct : Math.max(0, totalPct - plan.needPct), targetPct: soc + totalPct, kwh: totalPct * kwhPerPct,
     endPct: Math.max(soc, Math.min(limit, soc + gain)),
   };
 }
