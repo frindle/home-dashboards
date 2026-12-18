@@ -35,7 +35,7 @@ import { arrivalPlugAlert, planAlerts, plugDecision, pruneSent } from '@/lib/pla
 import { readPlanStore, writePlanStore, type PlanStore } from '@/lib/planAlertStore';
 import { dailyNeedKwhOf, fetchForecast, rivianNightPlan, serveNightForecast, RIVIAN_MAX_AMPS, RIVIAN_MIN_AMPS, type RivianPlanRun } from '@/lib/rivianNightPlan';
 import type { NightPlan } from '@/lib/chargePlan';
-import { planNights } from '@/lib/peakPlan';
+import { demandChargeOn, planNights } from '@/lib/peakPlan';
 import { packKwhFor, RIVIAN_PACK_KWH_DEFAULT } from '@/lib/packKwh';
 import type { ForecastTemp } from '@/lib/rivianPlan';
 import { runTripLayer } from '@/lib/tripRun';
@@ -279,11 +279,12 @@ async function runOnce(now: number, arrived = false): Promise<RivianChargeStatus
     }
     const offSkipNight = !!plan?.offSkip && plug.needed !== true && planPlug.needed !== true && !activeOverride;
     if (!off && status.controlEnabled && ((plug.needed === false && planPlug.needed === false) || offSkipNight) && built) {
-      const room = await serveRoomFor(store, run, built.serveDay, now, forecastTemps);
+      // Demand charge off: a no-need night never charges (held), unless the car refused the hold.
+      const room = demandChargeOn() ? await serveRoomFor(store, run, built.serveDay, now, forecastTemps) : null;
       const rejected = store.holdRejectedServe === built.serveDay;
-      noNeedFits_ = rejected || (offSkipNight ? false : noNeedFits(room.headroomKw, RIVIAN_MIN_AMPS));
+      noNeedFits_ = rejected || (offSkipNight || !room ? false : noNeedFits(room.headroomKw, RIVIAN_MIN_AMPS));
       holdNight = !noNeedFits_;
-      status.noNeed = { roomKw: room.headroomKw[NO_NEED_ROOM_QUANTILE_INDEX] ?? null, hold: holdNight };
+      status.noNeed = { roomKw: room?.headroomKw[NO_NEED_ROOM_QUANTILE_INDEX] ?? null, hold: holdNight };
     }
     // A hold night is not charging on purpose.
     if (holdNight) notChargingPush = false;

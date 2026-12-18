@@ -485,6 +485,8 @@ export function floorNight(
 ): NightPlan {
   const hours = plan.windowHours;
   if (plan.amps === null || plan.offSkip || !(hours > 0) || !(soc < limit)) return plan;
+  // Demand charge off: a night with nothing to put in stays as planned (the plug-in rule holds it).
+  if (floorAmps === undefined && !demandChargeOn() && !(plan.totalPct > 1e-9)) return plan;
   const floor = floorAmps ?? (!demandChargeOn() && limit <= DAILY_LIMIT_PCT ? maxAmps : NIGHT_FLOOR_AMPS);
   const amps = Math.min(maxAmps, Math.max(plan.amps, floor));
   if (amps === plan.amps) return plan;
@@ -646,12 +648,13 @@ export function planTonight(p: TonightInputs): TonightResult {
     peakInput = { limitPct: limit, floorPct: floor, margin, kwhPerPct: p.kwhPerPct, nights, minAmps: p.minAmps, maxAmps: p.maxAmps };
     if (known(p.socPct)) plan = withPeak(plan, planNights({ ...peakInput, socPct: p.socPct }), nights[0], p.socPct, limit, p.kwhPerPct, p.minAmps, p.maxAmps);
   } else if (known(p.socPct) && limit !== null) {
-    if (floor !== null) {
+    // The 7-day spread and the day-off bank charge ahead of need to flatten the peak: demand charge only.
+    if (floor !== null && demandChargeOn()) {
       const margin = typeof p.margin === 'number' && p.margin >= 1 ? p.margin : 1;
       const uses = Array.from({ length: MAX_SPREAD_DAYS }, (_, k) => useOn(p.day + k, !!p.workDays?.has(p.day + k)));
       plan = spreadNight(plan, p.socPct, limit, floor, margin, uses, p.kwhPerPct, p.minAmps, p.maxAmps);
     }
-    if (!isWork) plan = offNightWithoutPeak(plan, p.socPct, limit, p.kwhPerPct, p.minAmps, p.maxAmps);
+    if (!isWork && demandChargeOn()) plan = offNightWithoutPeak(plan, p.socPct, limit, p.kwhPerPct, p.minAmps, p.maxAmps);
     plan = floorNight(plan, p.socPct, limit, p.kwhPerPct, p.maxAmps);
   }
   return { day: p.day, isWork, window, nextWindow, conflict: window.conflict || nextWindow.conflict, plan, readings, peakInput };
