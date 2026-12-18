@@ -398,6 +398,7 @@ export interface NightPlan {
   offSkip: boolean;
   offSafety: OffSafety | null;   // set when a safety exception kept or changed an off-night charge
   peak?: PeakView | null;     // Rev 18: set when the demand-aware planner chose tonight's amps
+  heat?: boolean;             // tomorrow's forecast high is HEAT_FORECAST_HIGH_F+ (topUpLimitPct set)
 }
 
 // What the demand-aware planner (lib/peakPlan.ts) did with tonight.
@@ -487,6 +488,9 @@ export function floorNight(
   if (plan.amps === null || plan.offSkip || !(hours > 0) || !(soc < limit)) return plan;
   // Demand charge off: a night with nothing to put in stays as planned (the plug-in rule holds it).
   if (floorAmps === undefined && !demandChargeOn() && !(plan.totalPct > 1e-9)) return plan;
+  // Demand charge off, 90F+ tomorrow: no fill, the need-sized charge ends at reach. Calendar aging rises
+  // with both SoC and heat, so a hot day parks at the lowest SoC that still makes the trip.
+  if (floorAmps === undefined && !demandChargeOn() && plan.heat) return plan;
   // The fill to the limit is not a requirement: bufferPct (the plug-in rule's reach + buffer) stays as planned.
   const fill = floorAmps === undefined && !demandChargeOn() && limit <= DAILY_LIMIT_PCT;
   const floor = floorAmps ?? (fill ? maxAmps : NIGHT_FLOOR_AMPS);
@@ -544,7 +548,7 @@ export function nightPlan(p: NightPlanInput): NightPlan {
   const amps = hours > 0 ? planAmpsForNeed(kwh, hours, p.minAmps, p.maxAmps, p.kwhPerPct) : null;
   const shortfallPct = Math.max(0, own.needPct - tonightMaxPct) + nextShort;
   return {
-    offSkip: false, offSafety: null,
+    offSkip: false, offSafety: null, heat: typeof p.topUpLimitPct === 'number',
     isWork: p.isWork,
     windowHours: hours,
     nextWindowHours: p.next ? p.next.hours : null,

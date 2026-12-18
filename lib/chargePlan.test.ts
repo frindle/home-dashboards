@@ -265,6 +265,16 @@ test('demand charge off: a day off with no need is not banked and not held by of
   assert.equal(high.offSkip, false);
 });
 
+test('demand charge off: a 90F+ day is not filled, the night ends at reach', () => {
+  const hot = planTonight({
+    day: D0, shifts: [], workDays: new Set([D0, D0 + 1, D0 + 2]), usePctWork: 10, usePctOff: 10,
+    socPct: 30, limitPct: 70, margin: 1.1, floorPct: 25, kwhPerPct: 1.5, minAmps: 8, maxAmps: 48, topUpLimitPct: 60,
+  }).plan;
+  assert.equal(hot.heat, true);
+  assert.ok(Math.abs(hot.totalPct - 6) < 1e-9);       // reach 25 + 11 = 36, from 30
+  assert.equal(hot.amps, 8);                          // 9 kWh over 8 h is under the car's 8 A minimum
+});
+
 test('demand charge off: a trip charge above 70% keeps need-sized amps', () => {
   const trip = tonightWith(30, { [D0]: 40 }, 10, 90);
   assert.ok(trip.amps! < 48, String(trip.amps));
