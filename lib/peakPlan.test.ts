@@ -202,7 +202,11 @@ const tonightBase = {
 };
 
 test('planTonight + peak: free room raises tonight; no peak input keeps the plain plan', () => {
-  const plain = planTonight({ ...tonightBase, socPct: 35 });
+  // The peak planner exists only with the demand charge on, so compare with the ON plain plan (8 A floor).
+  const was = process.env.DEMAND_CHARGE;
+  process.env.DEMAND_CHARGE = '1';
+  let plain: ReturnType<typeof planTonight>;
+  try { plain = planTonight({ ...tonightBase, socPct: 35 }); } finally { if (was === undefined) delete process.env.DEMAND_CHARGE; else process.env.DEMAND_CHARGE = was; }
   assert.equal(plain.plan.peak, undefined);
   assert.equal(plain.peakInput, null);
   const roomy = { aimKw: 6, houseKw: 1, headroomKw: [5, 5, 5] };
@@ -303,6 +307,8 @@ test('planTonight without a peak forecast: an off night charges 8 A for the whol
   assert.equal(fit.plan.offSkip, false);
   assert.ok((fit.plan.amps ?? 0) >= 8);
   near(fit.plan.targetPct as number, 70, 1e-6);   // demand charge off: runs at maxAmps, the car stops at its 70% limit
+  // At the limit: ON holds the night (offSkip); OFF has no day-off bank, so nothing is held or charged.
   const full = planTonight({ ...base, socPct: 70 });
-  assert.equal(full.plan.offSkip, true);
+  assert.equal(full.plan.offSkip, false);
+  assert.equal(full.plan.totalPct, 0);
 });

@@ -232,13 +232,37 @@ test('night floor: a hold (offSkip) and a car at its limit are unchanged; maxAmp
 
 test('demand charge off (default): a daily night runs at maxAmps and the car stops at its limit', () => {
   assert.equal(process.env.DEMAND_CHARGE, undefined);
-  const low = tonightWith(40, {}, 0);
+  const low = tonightWith(30, {}, 10);                // reach 25 + 11 = 36 -> need 6, filled to the limit
   assert.equal(low.amps, 48);
   assert.equal(low.endPct, 70);
+  assert.equal(low.totalPct, 40);                     // 70 - 30
+  assert.equal(low.bufferPct, 0);                     // the fill is not a requirement
   const mid = tonightWith(30, { [D0]: 20 });          // a small need would be a few amps; flat price -> max
   assert.equal(mid.amps, 48);
   assert.ok(mid.endPct! <= 70 + 1e-9);
   assert.equal(tonightWith(70, {}, 0).amps === 48, false);   // already at the limit: unchanged
+});
+
+test('demand charge off: a work night whose SoC is above reach does not fill', () => {
+  const p = tonightWith(40, {}, 10);                  // reach 36 < soc 40: nothing needed, no buffer (windows are 8 h)
+  assert.equal(p.totalPct, 0);
+  assert.equal(p.amps, 8);                            // minAmps, not maxAmps
+  assert.equal(floorNight(p, 40, 70, 1.5, 48), p);    // untouched: the plug-in rule holds the night
+});
+
+test('demand charge off: a day off with no need is not banked and not held by offSkip', () => {
+  const off = (soc: number) => planTonight({
+    day: D0, shifts: [], workDays: new Set([D0 + 1, D0 + 2, D0 + 3]), usePctWork: 10, usePctOff: 5,
+    socPct: soc, limitPct: 70, margin: 1.1, floorPct: 25, kwhPerPct: 1.5, minAmps: 8, maxAmps: 48,
+  }).plan;
+  // Off reach 25 + 5.5 = 30.5; next (work) night needs nothing from 50 - 5.5 = 44.5 against reach 36.
+  const mid = off(50);
+  assert.equal(mid.totalPct, 0);                      // ON would bank 8 A x 8 h / 1.5 = 10.24
+  assert.equal(mid.offSkip, false);
+  // 65 + 10.24 > 70: ON would hold it (offSkip); OFF has no bank, so no hold either.
+  const high = off(65);
+  assert.equal(high.totalPct, 0);
+  assert.equal(high.offSkip, false);
 });
 
 test('demand charge off: a trip charge above 70% keeps need-sized amps', () => {
