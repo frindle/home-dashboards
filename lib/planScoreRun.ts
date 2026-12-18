@@ -1,4 +1,4 @@
-// Runs the forecast-vs-actual scorer (lib/planScore.ts): once per day after 11:00 it scores the
+// Runs the forecast-vs-actual scorer (lib/planScore.ts): once per day after the window ends (08:00, or 11:00 with DEMAND_CHARGE=1) it scores the
 // previous served day, and rescores the last 45 days that lacked a use or peak score (the NV usage
 // is uploaded in batches, the daily-use log fills in later). Each scored day is also written to
 // Influx as ev_plan_score,vehicle=rivian at that day's local noon, and the drift push goes out

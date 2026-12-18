@@ -508,9 +508,9 @@ export function refitDateFor(startDate: string, date: string): string {
   return dateOf(s + Math.floor((dayNum(date) - s) / REFIT_DAYS) * REFIT_DAYS);
 }
 
-// Hours of the 00:00-11:00 window serving `date`: a work day is a shift
-// starting 12:45 local (nightWindow ends the window at min(11:00, start - 1h),
-// so this is the full 11h), an off day has no shift. Taken from nightWindow so
+// Hours of the Rivian window serving `date` (00:00-08:00, 11:00 with DEMAND_CHARGE=1): a work day is
+// a shift starting 12:45 local (nightWindow ends the window at min(window end, start - 1h),
+// so this is the full window), an off day has no shift. Taken from nightWindow so
 // a future change to the window constants carries through.
 export function windowHoursFor(date: string, isWork: boolean): number {
   const day = dayNum(date);

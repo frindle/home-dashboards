@@ -202,7 +202,11 @@ const tonightBase = {
 };
 
 test('planTonight + peak: free room raises tonight; no peak input keeps the plain plan', () => {
-  const plain = planTonight({ ...tonightBase, socPct: 35 });
+  // The peak planner exists only with the demand charge on, so compare with the ON plain plan (8 A floor).
+  const was = process.env.DEMAND_CHARGE;
+  process.env.DEMAND_CHARGE = '1';
+  let plain: ReturnType<typeof planTonight>;
+  try { plain = planTonight({ ...tonightBase, socPct: 35 }); } finally { if (was === undefined) delete process.env.DEMAND_CHARGE; else process.env.DEMAND_CHARGE = was; }
   assert.equal(plain.plan.peak, undefined);
   assert.equal(plain.peakInput, null);
   const roomy = { aimKw: 6, houseKw: 1, headroomKw: [5, 5, 5] };
@@ -286,11 +290,11 @@ test('week: a 7-night plan is fast', () => {
   assert.ok(per < 250, `${per} ms per plan`);
 });
 
-test('withPeak: an off night with a small need targets the planned 8 A x 11 h morning, not soc + need', () => {
+test('withPeak: an off night with a small need targets the planned 8 A x 8 h morning, not soc + need', () => {
   const base = { ...tonightBase, workDays: new Set([D + 1, D + 2, D + 3]), usePctOff: 3 };
   const roomy = { aimKw: 6, houseKw: 1, headroomKw: [5, 5, 5] };
   const r = planTonight({ ...base, socPct: 40, peak: [roomy, roomy, roomy, roomy, roomy] });
-  const gain = (8 * 0.24 * 11) / 1.44;   // 14.67 %
+  const gain = (8 * 0.24 * 8) / 1.44;   // 10.67 %
   assert.equal(r.plan.peak?.charge, true);
   near(r.plan.targetPct as number, 40 + gain, 0.5);
   assert.ok((r.plan.targetPct as number) - 40 >= gain - 1e-6, `${r.plan.targetPct}`);
@@ -299,10 +303,12 @@ test('withPeak: an off night with a small need targets the planned 8 A x 11 h mo
 
 test('planTonight without a peak forecast: an off night charges 8 A for the whole window, or holds when it does not fit', () => {
   const base = { ...tonightBase, workDays: new Set([D + 1, D + 2]), usePctOff: 0, floorPct: null as unknown as number };
-  const fit = planTonight({ ...base, socPct: 40 });
+  const fit = planTonight({ ...base, socPct: 50 });
   assert.equal(fit.plan.offSkip, false);
   assert.ok((fit.plan.amps ?? 0) >= 8);
-  near(fit.plan.targetPct as number, 40 + (8 * 0.24 * 11) / 1.44, 0.5);   // 8 A for the whole window (the night floor)
+  near(fit.plan.targetPct as number, 70, 1e-6);   // demand charge off: runs at maxAmps, the car stops at its 70% limit
+  // At the limit: ON holds the night (offSkip); OFF has no day-off bank, so nothing is held or charged.
   const full = planTonight({ ...base, socPct: 70 });
-  assert.equal(full.plan.offSkip, true);
+  assert.equal(full.plan.offSkip, false);
+  assert.equal(full.plan.totalPct, 0);
 });

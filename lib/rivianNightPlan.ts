@@ -26,7 +26,7 @@ import { readTripChoices } from '@/lib/tripStore';
 import { loadPeakDays, peakNightsFor } from '@/lib/peakData';
 import { commuteFloorNow } from '@/lib/workPlace';
 import { pacificFields } from '@/lib/pacificTime';
-import { PEAK_HORIZON_MAX, type PeakNightIn } from '@/lib/peakPlan';
+import { peakPlannerOn, PEAK_HORIZON_MAX, type PeakNightIn } from '@/lib/peakPlan';
 
 export const RIVIAN_MIN_AMPS = 8;   // Rivian app floor (Penn 11-12: lowest it allows is 8A)
 export const RIVIAN_MAX_AMPS = 48;
@@ -173,7 +173,7 @@ export interface RivianPlanRun {
 }
 
 // Rev 18: room under the day peak for the serve day and the two after it, from the NV usage in
-// Influx. Off unless RIVIAN_PEAK_PLAN=1: on Penn's NV usage (Feb-Oct 2026) it did not beat the
+// Influx. Off unless DEMAND_CHARGE=1 and RIVIAN_PEAK_PLAN=1: on Penn's NV usage (Feb-Oct 2026) it did not beat the
 // plain lowest-amp plan, because past days like the coming one don't say which nights will have
 // room. houseSince: the first day of the charge log (nights before it still have the cars in the
 // meter's night load).
@@ -181,7 +181,7 @@ async function peakNightsNow(
   nowMs: number, workDays: Set<number> | null, forecastHighF: number | null, temps: ForecastTemp[],
   houseSince: string | null,
 ): Promise<PeakNightIn[] | null> {
-  if (process.env.RIVIAN_PEAK_PLAN !== '1') return null;
+  if (!peakPlannerOn()) return null;
   const cfg = readConfig();
   const lat = cfg.weather.lat ?? cfg.home.lat;
   const lon = cfg.weather.lon ?? cfg.home.lon;

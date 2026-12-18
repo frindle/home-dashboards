@@ -4,6 +4,8 @@
 // lib/planAlertStore.ts.
 import { FORECAST_FROM_MIN, type SlotsDone } from './rivianSchedule.ts';
 
+const hhmm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+
 // The forecast slot's morning hours: from its start to 3h45 later.
 const MORNING_UNTIL_MIN = FORECAST_FROM_MIN + 225;
 
@@ -47,7 +49,7 @@ export function planAlerts(c: AlertCtx): Alert[] {
 
   if (min >= FORECAST_FROM_MIN + 120 && c.done.forecast !== c.today) {
     add({ key: `forecast-missed:${c.today}`, title: T, priority: 0,
-      message: 'The 11:15 forecast was not written to the car by 13:15.' });
+      message: `The ${hhmm(FORECAST_FROM_MIN)} forecast was not written to the car by ${hhmm(FORECAST_FROM_MIN + 120)}.` });
   }
   if (min >= 23 * 60 + 45 && c.done.update !== c.today) {
     add({ key: `update-missed:${c.today}`, title: T, priority: 1,

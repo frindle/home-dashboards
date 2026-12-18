@@ -27,10 +27,11 @@ const ACCENT_SOFT = 'rgba(52,224,196,0.16)';
 // about circuit voltage, and duplicating one constant beats a new shared
 // module for it). Charger current is set in 2A steps here, so this rounds
 // UP -- undershooting the amp setting would fail to add the full avg/day
-// amount in the window (Tesla 8h, Rivian 11h), overshooting by up to 2A worth is the safe side.
+// amount in the window (Tesla 8h, Rivian 8h, or 11h with DEMAND_CHARGE=1), overshooting by up to 2A worth is the safe side.
 const CHARGE_VOLTS = 240;
 const TESLA_WINDOW_HOURS = 8;
-const RIVIAN_WINDOW_HOURS = 11;
+// shortcut: a hint only, it shows 8H even with DEMAND_CHARGE=1 (lib/peakPlan.ts); pass the window in if that comes back
+const RIVIAN_WINDOW_HOURS = 8;
 // minAmps: the car's lowest current setting (Tesla 5A).
 function ampsToAddInWindow(kwh: number, hours: number, minAmps = 0): number {
   const amps = (kwh * 1000 / hours) / CHARGE_VOLTS;

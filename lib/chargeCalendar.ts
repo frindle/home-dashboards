@@ -8,13 +8,14 @@
 // on the others, and each day uses its expected amount (no margin). Night 0 is the plan the
 // controller writes tonight, passed in as is.
 import { CHARGE_VOLTS, MAX_SPREAD_DAYS, floorNight, nightPlan, nightWindow, offNightWithoutPeak, spreadNight, type NightPlan, type Shift } from './chargePlan.ts';
+import { demandChargeOn } from './peakPlan.ts';
 
 export const CHARGE_CAL_DAYS = 14;   // days on the calendar (and how far ahead a need can be typed)
 
 export type UseSource = 'work model' | 'day-off average' | 'charge history' | 'trip' | 'typed' | 'default';
 
 export interface CalDayIn {
-  day: number;                  // local day number; the night before it (00:00-11:00) serves it
+  day: number;                  // local day number; the night before it (the Rivian window) serves it
   isWork: boolean;
   away: boolean;                // inside a multi-day trip: no charging at home the night before
   usePct: number;               // the day's expected use, % of the battery, no margin
@@ -80,12 +81,12 @@ function planNight(p: ProjectInput, i: number, soc: number | null): NightPlan {
   const limit = p.limitPct;
   const floor = typeof p.floorPct === 'number' && p.floorPct > 0 ? p.floorPct : null;
   if (soc !== null && limit !== null) {
-    if (floor !== null) {
+    if (floor !== null && demandChargeOn()) {
       const margin = p.margin >= 1 ? p.margin : 1;
       const uses = p.days.slice(i, i + MAX_SPREAD_DAYS).map((x) => x.usePct);
       plan = spreadNight(plan, soc, limit, floor, margin, uses, p.kwhPerPct, p.minAmps, p.maxAmps);
     }
-    if (!d.isWork) plan = offNightWithoutPeak(plan, soc, limit, p.kwhPerPct, p.minAmps, p.maxAmps);
+    if (!d.isWork && demandChargeOn()) plan = offNightWithoutPeak(plan, soc, limit, p.kwhPerPct, p.minAmps, p.maxAmps);
     plan = floorNight(plan, soc, limit, p.kwhPerPct, p.maxAmps);
   }
   return plan;

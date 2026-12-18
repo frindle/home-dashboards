@@ -17,9 +17,17 @@ export const KW_PER_AMP = 240 / 1000;
 export const AMP_STEP = 2;
 const SHORT_USD_PER_PCT = 50;               // far above any demand cost: never short to save money
 const COST_EPS = 0.005;
-// The Rivian's charge window, 00:00-11:00 (Penn 2026-12-12: keep charging through the morning, which
-// lowers the amps and so the night's grid peak). The Tesla keeps 8 h (chargePlan.ts CHARGE_WINDOW_HOURS).
-export const RIVIAN_WINDOW_HOURS = 11;
+// The one switch for the NV Energy daily demand charge (reported $0.14/kW-day from 2027-01-01, now
+// known not to be happening). Off (default): the lowest-rate EV window 00:00-08:00 at efficient amps.
+// DEMAND_CHARGE=1 brings back the 2026-12-12 demand behaviour (11 h window, 11:15 forecast write,
+// 8 A floor, spread, and the demand planner when RIVIAN_PEAK_PLAN=1).
+export const demandChargeOn = (): boolean => process.env.DEMAND_CHARGE === '1';
+// The demand planner (lib/rivianNightPlan.ts peakNightsNow): needs the switch AND its own opt-in.
+export const peakPlannerOn = (): boolean => demandChargeOn() && process.env.RIVIAN_PEAK_PLAN === '1';
+// The Rivian's charge window, 00:00-08:00, or 00:00-11:00 with the demand charge on (keep charging
+// through the morning, which lowers the amps and so the night's grid peak). Read once at load.
+// The Tesla keeps 8 h (chargePlan.ts CHARGE_WINDOW_HOURS).
+export const RIVIAN_WINDOW_HOURS = demandChargeOn() ? 11 : 8;
 const FULL_WINDOW_HOURS = RIVIAN_WINDOW_HOURS;
 export const PEAK_HORIZON_MAX = 7;           // nights planned together: through the next work stretch, at most this many
 export const BRUTE_FORCE_NIGHTS = 3;         // up to this many nights the full search runs; longer horizons use the DP
@@ -34,7 +42,7 @@ export interface PeakNightIn {
 export interface PeakHorizonNight extends PeakNightIn {
   hours: number;            // charge hours that night
   usePct: number;           // the day's expected use in %, no margin
-  // A day off (Penn 2026-12-02): the night always charges, 8 A or more for the whole fixed 11 h; it is
+  // A day off (Penn 2026-12-02): the night always charges, 8 A or more for the whole fixed window (11 h); it is
   // held only when 8 A for the whole window would run past the limit (never a partial night).
   offDay?: boolean;
 }
