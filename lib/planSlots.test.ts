@@ -83,7 +83,7 @@ test('alerts: conflict with a link, 23:00 reminder, fixed', () => {
   const night = keys(ctx({ conflictDay: day, nowMs: at('2026-11-12T23:05:00-08:00'), done: { forecast: today, update: today } }));
   assert.ok(night.includes('conflict-2300'));
   const morning = keys(ctx({ conflictDay: day, nowMs: at('2026-11-12T08:20:00-08:00'), done: { forecast: today, update: today } }));
-  assert.ok(morning.includes('conflict-0815'));
+  assert.ok(morning.includes('conflict-morning'));
   assert.deepEqual(keys(ctx({ conflictWasOpenDay: day, done: { forecast: today, update: today } })), ['conflict-fixed']);
 });
 
@@ -219,8 +219,10 @@ test('buildRivianPlan: no history -> null; with history, tomorrow work day plans
   assert.equal(b.result.isWork, true);
   assert.equal(b.socUsed, 30);
   assert.equal(b.result.plan.amps, 48);   // demand charge off: a daily night (limit 70) runs at maxAmps
-  const hot = buildRivianPlan({ ...common, est, forecastHighF: 95 })!;   // a hot day plans the same: the car's limit is the stop
-  assert.equal(hot.result.plan.amps, b.result.plan.amps);
+  const hot = buildRivianPlan({ ...common, est, forecastHighF: 95 })!;   // a 90F+ day does not fill: it stops at reach
+  assert.ok(hot.result.plan.amps! < b.result.plan.amps!, `${hot.result.plan.amps} < ${b.result.plan.amps}`);
+  assert.ok(hot.result.plan.totalPct < b.result.plan.totalPct);
+  assert.ok(hot.result.plan.endPct! >= hot.result.plan.reachPct! - 2);   // still makes the trip
 });
 
 test('buildRivianPlan: daily-use override plans without history; a null side falls back to history', () => {
@@ -327,7 +329,7 @@ test('buildRivianPlan: a typed need only raises the day (max with the model), to
   assert.equal(below.result.plan.amps, plain.result.plan.amps);
   const above = buildRivianPlan({ ...common, typedUse: { [tomorrow]: 30 } })!;    // total driving 30%, not 20% + 30%
   assert.ok(Math.abs(above.result.plan.reachPct! - (25 + 30 * 1.1)) < 1e-9);
-  assert.ok(above.result.plan.totalPct > plain.result.plan.totalPct);
+  assert.ok(above.result.plan.needPct > plain.result.plan.needPct);   // both fill to the limit, so the need is what rises
   // the day after: its typed use raises the short-night buffer base, a lower one changes nothing
   const next = buildRivianPlan({ ...common, typedUse: { [tomorrow + 1]: 5 } })!;
   assert.equal(next.result.plan.totalPct, plain.result.plan.totalPct);

@@ -78,7 +78,6 @@ for (const on of [true, false]) {
         assert.equal(night.amps, expect, `night ${i}`);
         if (night.amps !== null) assert.ok(night.amps >= 8 || r.offSkip, `night ${i} floor`);
       });
-      console.log(`projected amps 12-13..12-26 (demand ${on ? 'on' : 'off'}):`, n.map((x) => x.amps).join(' '));
     } finally { if (was === undefined) delete process.env.DEMAND_CHARGE; else process.env.DEMAND_CHARGE = was; }
   });
 }
