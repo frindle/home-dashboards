@@ -66,12 +66,11 @@ test('tonightPlan: need plus half the gap beyond it; gap unknown -> need only', 
   assert.equal(tonightPlan({ dailyKwh: 2, packKwh: 82, minAmps: 5, maxAmps: 48, socPct: 79, limitPct: 80 }).tonightAmps, 5);
 });
 
-test('nextUseDay: the day the coming 00:00-11:00 charge is for', () => {
+test('nextUseDay: the day the coming 00:00-08:00 charge is for', () => {
   assert.equal(nextUseDay(Date.parse('2026-11-09T22:00:00-08:00')), day('2026-11-10'));   // tonight -> tomorrow
   assert.equal(nextUseDay(Date.parse('2026-11-10T03:00:00-08:00')), day('2026-11-10'));   // window running -> today
-  assert.equal(nextUseDay(Date.parse('2026-11-10T08:30:00-08:00')), day('2026-11-10'));   // still charging at 08:30
-  assert.equal(nextUseDay(Date.parse('2026-11-10T10:59:00-08:00')), day('2026-11-10'));
-  assert.equal(nextUseDay(Date.parse('2026-11-10T11:00:00-08:00')), day('2026-11-11'));   // window over -> tomorrow
+  assert.equal(nextUseDay(Date.parse('2026-11-10T07:59:00-08:00')), day('2026-11-10'));
+  assert.equal(nextUseDay(Date.parse('2026-11-10T08:00:00-08:00')), day('2026-11-11'));   // window over -> tomorrow
   assert.equal(localDayNumber(Date.parse('2026-11-10T23:59:00-08:00')), day('2026-11-10'));
 });
 
@@ -169,10 +168,16 @@ test('arrivalFloorOf: config values, bad ones dropped', () => {
 
 // Look-ahead: each day's need is spread over the nights before it (made-up numbers).
 const D0 = day('2026-03-02');
-const tonight = (soc: number, byDay: Record<number, number>, base = 10) => planTonight({
+const tonightWith = (soc: number, byDay: Record<number, number>, base = 10, limitPct = 70) => planTonight({
   day: D0, shifts: [], workDays: new Set([D0, D0 + 1, D0 + 2, D0 + 3, D0 + 4, D0 + 5, D0 + 6]), usePctWork: base, usePctOff: base,
-  usePctByDay: byDay, socPct: soc, limitPct: 70, margin: 1.1, floorPct: 25, kwhPerPct: 1.5, minAmps: 8, maxAmps: 48,
+  usePctByDay: byDay, socPct: soc, limitPct, margin: 1.1, floorPct: 25, kwhPerPct: 1.5, minAmps: 8, maxAmps: 48,
 }).plan;
+// The demand-charge path (8 A floor, need-sized amps); floorNight reads the switch on every call.
+const tonight = (soc: number, byDay: Record<number, number>, base = 10) => {
+  const was = process.env.DEMAND_CHARGE;
+  process.env.DEMAND_CHARGE = '1';
+  try { return tonightWith(soc, byDay, base); } finally { if (was === undefined) delete process.env.DEMAND_CHARGE; else process.env.DEMAND_CHARGE = was; }
+};
 
 test('spreadAddPct: a heavy day k nights out is spread over those k nights; tomorrow alone is rate 1', () => {
   assert.equal(spreadAddPct(25, 25, 1, [10]), 10);                       // tomorrow: all of it tonight
@@ -211,7 +216,7 @@ test('night floor: a night that needed 8 A runs at the floor, a 16 A night is un
   assert.ok(low.endPct! > 40 && low.endPct! <= 70 + 1e-9);
   const high = tonight(25, { [D0]: 45 });                 // needs well over the floor
   assert.ok(high.amps! > NIGHT_FLOOR_AMPS);
-  assert.equal(floorNight(high, 25, 70, 1.5, 48), high);
+  assert.equal(floorNight(high, 25, 70, 1.5, 48, NIGHT_FLOOR_AMPS), high);
   const full = tonight(68, {}, 0);                        // 2 points below the limit
   assert.equal(full.amps, NIGHT_FLOOR_AMPS);
   assert.equal(full.endPct, 70);
@@ -223,4 +228,30 @@ test('night floor: a hold (offSkip) and a car at its limit are unchanged; maxAmp
   assert.equal(floorNight(held, 40, 70, 1.5, 48, 12), held);
   assert.equal(floorNight({ ...base, amps: 8 }, 70, 70, 1.5, 48, 12).amps, 8);
   assert.equal(floorNight({ ...base, amps: 8 }, 40, 70, 1.5, 10, 12).amps, 10);
+});
+
+test('demand charge off (default): a daily night runs at maxAmps and the car stops at its limit', () => {
+  assert.equal(process.env.DEMAND_CHARGE, undefined);
+  const low = tonightWith(40, {}, 0);
+  assert.equal(low.amps, 48);
+  assert.equal(low.endPct, 70);
+  const mid = tonightWith(30, { [D0]: 20 });          // a small need would be a few amps; flat price -> max
+  assert.equal(mid.amps, 48);
+  assert.ok(mid.endPct! <= 70 + 1e-9);
+  assert.equal(tonightWith(70, {}, 0).amps === 48, false);   // already at the limit: unchanged
+});
+
+test('demand charge off: a trip charge above 70% keeps need-sized amps', () => {
+  const trip = tonightWith(30, { [D0]: 40 }, 10, 90);
+  assert.ok(trip.amps! < 48, String(trip.amps));
+  assert.ok(trip.amps! >= NIGHT_FLOOR_AMPS);
+});
+
+test('demand charge off: an explicit floor still wins, and ON uses the 8 A floor', () => {
+  const base = tonightWith(40, {}, 0);
+  assert.equal(floorNight({ ...base, amps: 8 }, 40, 70, 1.5, 48, 12).amps, 12);
+  const was = process.env.DEMAND_CHARGE;
+  process.env.DEMAND_CHARGE = '1';
+  try { assert.equal(floorNight({ ...base, amps: 6 }, 40, 70, 1.5, 48).amps, NIGHT_FLOOR_AMPS); }
+  finally { if (was === undefined) delete process.env.DEMAND_CHARGE; else process.env.DEMAND_CHARGE = was; }
 });

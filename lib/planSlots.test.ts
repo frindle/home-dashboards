@@ -11,14 +11,13 @@ import { dayTimeMs, localDayNumber, type Shift } from './chargePlan.ts';
 
 const at = (s: string) => Date.parse(s);
 const ALL = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
-const sch = (over: Record<string, unknown> = {}): any => ({ weekDays: ALL, startTime: 0, duration: 660, location: { latitude: 1, longitude: 2 }, amperage: 12, enabled: true, ...over });
+const sch = (over: Record<string, unknown> = {}): any => ({ weekDays: ALL, startTime: 0, duration: 480, location: { latitude: 1, longitude: 2 }, amperage: 12, enabled: true, ...over });
 
-test('writeSlot: forecast 11:15-22:45, update 23:00-23:59, once per day', () => {
+test('writeSlot: forecast 08:15-22:45, update 23:00-23:59, once per day', () => {
   const d = (t: string) => at(`2026-11-12T${t}-08:00`);
   const today = localDayNumber(d('12:00:00'));
-  assert.equal(writeSlot(d('08:15:00'), {}), null);   // the 00:00-11:00 charge is still running
-  assert.equal(writeSlot(d('11:14:00'), {}), null);
-  assert.equal(writeSlot(d('11:15:00'), {}), 'forecast');
+  assert.equal(writeSlot(d('08:14:00'), {}), null);
+  assert.equal(writeSlot(d('08:15:00'), {}), 'forecast');
   assert.equal(writeSlot(d('22:44:00'), {}), 'forecast');
   assert.equal(writeSlot(d('22:45:00'), {}), null);
   assert.equal(writeSlot(d('22:59:00'), {}), null);
@@ -39,13 +38,6 @@ test('decideAmps: the daily plan waits for a slot; an override writes anyway; in
   assert.equal(decideAmps({ nowMs: night, current: sch(), dailyAmps: 6, overrideAmps: null, slot: null, replanAmps: 24 }).amps, 24);
   assert.equal(decideAmps({ nowMs: night, current: sch(), dailyAmps: 6, overrideAmps: null, slot: null, replanAmps: 8 }).amps, null);
   assert.equal(decideAmps({ nowMs: night, current: sch(), dailyAmps: 6, overrideAmps: null, slot: null, fixRaiseAmps: 16 }).amps, 16);
-});
-
-test('no forecast write inside the running window: decideAmps leaves the amps alone until 11:00', () => {
-  const morning = at('2026-11-12T09:30:00-08:00');
-  const d = decideAmps({ nowMs: morning, current: sch({ amperage: 14 }), dailyAmps: 30, overrideAmps: null, slot: 'forecast' });
-  assert.equal(d.amps, null);
-  assert.equal(decideAmps({ nowMs: at('2026-11-12T11:15:00-08:00'), current: sch({ amperage: 14 }), dailyAmps: 30, overrideAmps: null, slot: 'forecast' }).amps, 30);
 });
 
 test('lateStartStep: replans once for the hours left; pushes at start + 30', () => {
@@ -76,22 +68,22 @@ const keys = (c: AlertCtx) => planAlerts(c).map((a) => a.key.split(':')[0]);
 const today = localDayNumber(at('2026-11-12T12:00:00-08:00'));
 
 test('alerts: missed slots, sent once', () => {
-  assert.deepEqual(keys(ctx({ nowMs: at('2026-11-12T13:15:00-08:00') })), ['forecast-missed']);
-  assert.deepEqual(keys(ctx({ nowMs: at('2026-11-12T13:14:00-08:00') })), []);
-  assert.deepEqual(keys(ctx({ nowMs: at('2026-11-12T13:15:00-08:00'), done: { forecast: today } })), []);
+  assert.deepEqual(keys(ctx({ nowMs: at('2026-11-12T10:15:00-08:00') })), ['forecast-missed']);
+  assert.deepEqual(keys(ctx({ nowMs: at('2026-11-12T10:14:00-08:00') })), []);
+  assert.deepEqual(keys(ctx({ nowMs: at('2026-11-12T10:15:00-08:00'), done: { forecast: today } })), []);
   assert.ok(keys(ctx({ nowMs: at('2026-11-12T23:45:00-08:00'), done: { forecast: today } })).includes('update-missed'));
-  assert.deepEqual(keys(ctx({ nowMs: at('2026-11-12T13:15:00-08:00'), sent: new Set([`forecast-missed:${today}`]) })), []);
+  assert.deepEqual(keys(ctx({ nowMs: at('2026-11-12T10:15:00-08:00'), sent: new Set([`forecast-missed:${today}`]) })), []);
 });
 
 test('alerts: conflict with a link, 23:00 reminder, fixed', () => {
   const day = today + 1;
-  const a = planAlerts(ctx({ conflictDay: day, nowMs: at('2026-11-12T15:00:00-08:00'), done: { forecast: today, update: today } }));
+  const a = planAlerts(ctx({ conflictDay: day, done: { forecast: today, update: today } }));
   assert.equal(a.length, 1);
   assert.equal(a[0].link?.url, `https://ev.example.invalid/shifts?day=${day}`);
   const night = keys(ctx({ conflictDay: day, nowMs: at('2026-11-12T23:05:00-08:00'), done: { forecast: today, update: today } }));
   assert.ok(night.includes('conflict-2300'));
-  const morning = keys(ctx({ conflictDay: day, nowMs: at('2026-11-12T11:20:00-08:00'), done: { forecast: today, update: today } }));
-  assert.ok(morning.includes('conflict-morning'));
+  const morning = keys(ctx({ conflictDay: day, nowMs: at('2026-11-12T08:20:00-08:00'), done: { forecast: today, update: today } }));
+  assert.ok(morning.includes('conflict-0815'));
   assert.deepEqual(keys(ctx({ conflictWasOpenDay: day, done: { forecast: today, update: today } })), ['conflict-fixed']);
 });
 
@@ -102,13 +94,13 @@ test('alerts: unplugged after shift, day off 20:00, shortfall, not charging, lim
   assert.ok(!keys(ctx({ done, atHome: true, plugged: false, lastShiftEndMs: end, nowMs: end + 10 * 60_000 })).includes('unplugged-after-shift'));
   assert.ok(keys(ctx({ done, isOffDay: true, atHome: true, plugged: false, needsCharge: true, nowMs: at('2026-11-12T20:00:00-08:00') })).includes('unplugged-day-off'));
   assert.ok(!keys(ctx({ done, isOffDay: true, atHome: true, plugged: true, needsCharge: true, nowMs: at('2026-11-12T20:00:00-08:00') })).includes('unplugged-day-off'));
-  assert.ok(keys(ctx({ done, shortfall: true, nowMs: at('2026-11-12T11:15:00-08:00') })).includes('shortfall'));
+  assert.ok(keys(ctx({ done, shortfall: true, nowMs: at('2026-11-12T08:15:00-08:00') })).includes('shortfall'));
   assert.ok(keys(ctx({ done, notChargingPush: true, plugged: true, needsCharge: true })).includes('not-charging'));
   assert.ok(!keys(ctx({ done, notChargingPush: true, plugged: true, needsCharge: false })).includes('not-charging'));
   assert.ok(!keys(ctx({ done, notChargingPush: true, plugged: false, needsCharge: true })).includes('not-charging'));
   assert.ok(!keys(ctx({ done, notChargingPush: true, plugged: null, needsCharge: true })).includes('not-charging'));
-  assert.ok(keys(ctx({ done, limitPct: 80, nowMs: at('2026-11-12T11:15:00-08:00') })).includes('limit-high'));
-  assert.ok(!keys(ctx({ done, limitPct: 70, nowMs: at('2026-11-12T11:15:00-08:00') })).includes('limit-high'));
+  assert.ok(keys(ctx({ done, limitPct: 80, nowMs: at('2026-11-12T08:15:00-08:00') })).includes('limit-high'));
+  assert.ok(!keys(ctx({ done, limitPct: 70, nowMs: at('2026-11-12T08:15:00-08:00') })).includes('limit-high'));
 });
 
 test('pruneSent drops old keys', () => {
@@ -132,8 +124,7 @@ test('ignored shifts: dropped by uid, a day with every shift ignored is no longe
 });
 
 test('socForPlan: forecast takes the day off, update reads plugged SoC, unplugged takes half a day', () => {
-  assert.equal(socForPlan(at('2026-11-12T08:15:00-08:00'), 80, true, 15, 1.1), 80);   // the window is still running: the real SoC
-  assert.equal(socForPlan(at('2026-11-12T11:15:00-08:00'), 80, true, 15, 1.1), 80 - 16.5);
+  assert.equal(socForPlan(at('2026-11-12T08:15:00-08:00'), 80, true, 15, 1.1), 80 - 16.5);
   assert.equal(socForPlan(at('2026-11-12T23:00:00-08:00'), 40, true, 15, 1.1), 40);
   assert.equal(socForPlan(at('2026-11-12T23:00:00-08:00'), 60, false, 15, 1.1), 60 - 8.25);
   assert.equal(socForPlan(at('2026-11-13T02:00:00-08:00'), 40, true, 15, 1.1), 40);
@@ -207,7 +198,7 @@ test('buildRivianPlan: arrival push mid-drive at 22:58 plans from SoC minus the 
   assert.equal(done.todayUsePct, 20);
   assert.equal(done.leftPct, 0);
   assert.equal(done.socUsed, 40);
-  assert.ok(done.result.plan.amps! < old.result.plan.amps!, `${done.result.plan.amps} < ${old.result.plan.amps}`);
+  assert.ok(done.result.plan.totalPct < old.result.plan.totalPct, `${done.result.plan.totalPct} < ${old.result.plan.totalPct}`);
   // Part done: only the rest comes off.
   const part = buildRivianPlan({ ...common, drivenPct: 15 })!;
   assert.equal(part.leftPct, 5);
@@ -227,7 +218,7 @@ test('buildRivianPlan: no history -> null; with history, tomorrow work day plans
   assert.equal(b.serveDay, tomorrow);
   assert.equal(b.result.isWork, true);
   assert.equal(b.socUsed, 30);
-  assert.equal(b.result.plan.amps, 10);   // 10 A for tomorrow alone (above the 8 A floor)
+  assert.equal(b.result.plan.amps, 48);   // demand charge off: a daily night (limit 70) runs at maxAmps
   const hot = buildRivianPlan({ ...common, est, forecastHighF: 95 })!;   // a hot day plans the same: the car's limit is the stop
   assert.equal(hot.result.plan.amps, b.result.plan.amps);
 });

@@ -14,7 +14,7 @@ export const CHARGE_CAL_DAYS = 14;   // days on the calendar (and how far ahead 
 export type UseSource = 'work model' | 'day-off average' | 'charge history' | 'trip' | 'typed' | 'default';
 
 export interface CalDayIn {
-  day: number;                  // local day number; the night before it (00:00-11:00) serves it
+  day: number;                  // local day number; the night before it (the Rivian window) serves it
   isWork: boolean;
   away: boolean;                // inside a multi-day trip: no charging at home the night before
   usePct: number;               // the day's expected use, % of the battery, no margin
