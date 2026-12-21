@@ -138,6 +138,7 @@ export interface ArrivalCtx {
   decision: PlugDecision;
   override: { targetPct: number; byMs: number } | null;
   amps: number | null;           // tonight's planned amps
+  toPct?: number | null;         // where tonight's charge stops (the daily-limit fill, or the need-sized end)
   raiseLimitTo: number | null;
   // No-need night with schedule control on: what plugging in does tonight. hold = it won't charge
   // (8A would go over the forecast daily peak), charge = a top-up at 8A under it. null = not applicable.
@@ -166,7 +167,8 @@ export function arrivalPlugAlert(c: ArrivalCtx): Alert | null {
       : c.decision.reason === 'peak'
         ? `Tomorrow is covered${req !== null ? ` (needs ${req}%)` : ''}, but charging tonight keeps the next nights under the demand peak.`
         : `Tomorrow needs ${req}% (home with 25% after tomorrow's driving +10%).`;
-    const amps = c.amps !== null ? ` Plan: ${c.amps}A from midnight.` : '';
+    const to = typeof c.toPct === 'number' && Number.isFinite(c.toPct) ? ` to ${Math.round(c.toPct)}%` : '';
+    const amps = c.amps !== null ? ` Plan: ${c.amps}A from midnight${to}.` : '';
     const limit = c.raiseLimitTo !== null ? ` Raise the charge limit to ${c.raiseLimitTo}%.` : '';
     return { key, title: 'Plug in the Rivian', priority: 0, message: `At ${soc}%. ${why}${amps}${limit}` };
   }

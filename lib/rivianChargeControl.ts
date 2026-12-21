@@ -306,7 +306,7 @@ async function runOnce(now: number, arrived = false): Promise<RivianChargeStatus
     const arrival = arrived ? arrivalPlugAlert({
       nowMs: now, today, sent: new Set(Object.keys(store.sent)), shiftEndsMs: run.shifts.map((s) => s.endMs),
       socPct: run.state?.chargePercent ?? null, decision: plug, override: ov,
-      amps: dailyAmps, raiseLimitTo: off ? null : plan?.raiseLimitTo ?? null,
+      amps: dailyAmps, toPct: targetPct, raiseLimitTo: off ? null : plan?.raiseLimitTo ?? null,
       noNeed: status.noNeed ? (status.noNeed.hold ? 'hold' : 'charge') : null,
     }) : null;
     // Off: no trip pushes (they only ask for things the forecast plan needs).

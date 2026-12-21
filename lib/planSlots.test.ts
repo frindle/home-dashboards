@@ -295,6 +295,7 @@ test('arrivalPlugAlert: once after a shift, plug in or not; not on an arrival ou
   assert.equal(a.title, 'Plug in the Rivian');
   assert.match(a.message, /At 40%\. Tomorrow needs 47%/);
   assert.match(a.message, /8A from midnight/);
+  assert.match(arrivalPlugAlert({ ...base, amps: 48, toPct: 70 })!.message, /Plan: 48A from midnight to 70%\./);
   const no = arrivalPlugAlert({ ...base, socPct: 55, decision: plugDecision({ socPct: 55, reachPct: 47, bufferPct: 0, override: null }) })!;
   assert.equal(no.title, 'No need to plug in');
   assert.match(no.message, /At 55%, and tomorrow needs 47%/);
