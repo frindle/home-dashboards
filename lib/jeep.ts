@@ -25,6 +25,8 @@ const LOGIN_URL = 'https://login-us.jeep.com';
 const LOGIN_API_KEY = '3_5qxvrevRPG7--nEXe6huWdVvF5kV7bmmJcyLdaTJ8A45XUYpaR398QNeHkd7EB1X';
 const TOKEN_URL = 'https://authz.sdpr-02.fcagcv.com/v2/cognito/identity/token';
 const API_URL = 'https://channels.sdpr-02.fcagcv.com';
+// Public client key from py-uconnect (see the header), not an account secret.
+// nosemgrep
 const API_KEY = 'OgNqp2eAv84oZvMrXPIzP8mR8a6d9bVm1aaH9LqU';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
 
@@ -89,7 +91,9 @@ function keysDir(): string {
   return process.env.KEYS_DIR ?? join(process.cwd(), 'keys');
 }
 
-function readJson<T>(name: string): T | null {
+function readJson<T>(name: 'jeep-tokens.json' | 'jeep-state.json'): T | null {
+  // `name` is one of the two constant file names above, never request input.
+  // nosemgrep
   const p = join(keysDir(), name);
   if (!existsSync(p)) return null;
   try { return JSON.parse(readFileSync(p, 'utf-8')) as T; } catch { return null; }
