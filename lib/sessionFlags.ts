@@ -26,6 +26,10 @@ export interface SessionFlags {
   rivian_throttle_pushover_at?: number;
 
   rivian_api_error_pushover_at?: number;
+
+  // Set on a 401/403/423 or a Gigya login error. lib/jeep.ts makes no calls
+  // while it is set (lockout risk); the admin page's reconnect clears it.
+  jeep_reauth_required?: { at: number; reason: string };
 }
 
 function flagsPath(): string {
@@ -185,4 +189,18 @@ export function clearRivianApiErrorDedup(): void {
   mutate(f => {
     if (f.rivian_api_error_pushover_at) delete f.rivian_api_error_pushover_at;
   });
+}
+
+// ── Jeep ──────────────────────────────────────────────────────────────────
+
+export function markJeepReauthRequired(reason: string): void {
+  mutate(f => {
+    if (f.jeep_reauth_required) return;
+    f.jeep_reauth_required = { at: Date.now(), reason };
+    console.warn('[flags] jeep_reauth_required set:', reason);
+  });
+}
+
+export function clearJeepReauthRequired(): void {
+  mutate(f => { delete f.jeep_reauth_required; });
 }

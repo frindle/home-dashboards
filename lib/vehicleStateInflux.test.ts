@@ -31,6 +31,15 @@ test('vehicleStateLine: float fields, booleans as 0/1, no coordinates', () => {
   assert.doesNotMatch(vehicleStateLine(riv(), T0)!, /lat|lon/);
 });
 
+test('vehicleStateLine: the gas Jeep writes fuel_pct, range_mi and odometer only', () => {
+  assert.equal(
+    vehicleStateLine({ id: 'jeep', state: { fuelPct: 52.5, rangeMi: 410, odometer: 12000.4 } }, T0),
+    'ev_vehicle_state,vehicle=jeep odometer=12000.4,fuel_pct=52.5,range_mi=410 1793512800000',
+  );
+  assert.equal(vehicleStateLine({ id: 'jeep', state: {} }, T0), null);
+  assert.equal(vehicleStateLine({ id: 'jeeep', state: { fuelPct: 50 } }, T0), null);
+});
+
 test('vehicleStateLine: skips unknown cars, null state, zero/non-finite values', () => {
   assert.equal(vehicleStateLine({ ...riv(), id: 'other' }, T0), null);
   assert.equal(vehicleStateLine({ id: 'tesla', state: null }, T0), null);
@@ -54,6 +63,16 @@ test('recorder: one batch for both cars, then throttled until interval or plug/c
   assert.match(f.calls[1].init.body, /^ev_vehicle_state,vehicle=rivian .*charging=1/);
   assert.equal(await record([riv({ isCharging: true }), tesla], T0 + STATE_INTERVAL_MS, ENV, f.impl), 1); // tesla due
   assert.equal(f.calls.length, 3);
+});
+
+test('recorder: the Jeep is throttled to the 5-minute interval like the others', async () => {
+  const record = createVehicleStateRecorder();
+  const f = fakeFetch();
+  const jeep = { id: 'jeep', state: { fuelPct: 52.5, rangeMi: 410, odometer: 12000.4 } };
+  assert.equal(await record([jeep], T0, ENV, f.impl), 1);
+  assert.match(f.calls[0].init.body, /^ev_vehicle_state,vehicle=jeep /);
+  assert.equal(await record([jeep], T0 + 60_000, ENV, f.impl), 0);
+  assert.equal(await record([jeep], T0 + STATE_INTERVAL_MS, ENV, f.impl), 1);
 });
 
 test('recorder: never throws; unconfigured writes nothing; a failed write is retried next poll', async () => {

@@ -6,7 +6,7 @@ import { join } from 'path';
 // and throw/return null. Write to a temp file on the same volume, then
 // rename — POSIX guarantees rename() is atomic, so readers always see either
 // the old or the new complete file, never a partial one.
-function atomicWriteFileSync(path: string, data: string): void {
+export function atomicWriteFileSync(path: string, data: string): void {
   const tmp = `${path}.tmp-${process.pid}-${Date.now()}`;
   writeFileSync(tmp, data);
   renameSync(tmp, path);
@@ -66,6 +66,9 @@ export interface AppConfig {
       email: string;
       password: string;
     } & ArrivalFloorConfig & PlanHistoryConfig;
+    // Gas Jeep (Stellantis Uconnect, read-only: lib/jeep.ts). Absent until
+    // the owner connects it from the admin page.
+    jeep?: { name?: string; email: string; password: string };
   };
   energySite: {
     id: string;
@@ -258,6 +261,7 @@ function isValidConfigShape(cfg: unknown): cfg is AppConfig {
   const c = cfg as Partial<AppConfig>;
   return !!c.vehicles?.tesla && !!c.vehicles?.rivian
     && !!c.energySite && Array.isArray(c.energySite.wallConnectors)
+    && (c.vehicles.jeep === undefined || (typeof c.vehicles.jeep.email === 'string' && typeof c.vehicles.jeep.password === 'string'))
     && !!c.display && !!c.camera && !!c.weather && !!c.home;
 }
 
