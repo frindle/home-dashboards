@@ -104,7 +104,7 @@ export function readJeepTokens(): JeepTokens | null {
 }
 
 export function writeJeepTokens(t: JeepTokens): void {
-  atomicWriteFileSync(join(keysDir(), 'jeep-tokens.json'), JSON.stringify(t, null, 2));
+  atomicWriteFileSync(join(keysDir(), 'jeep-tokens.json'), JSON.stringify(t, null, 2), 0o600);
 }
 
 export function jeepConnected(): boolean {
@@ -345,7 +345,7 @@ export function refreshJeepIfDue(now = Date.now()): Promise<void> {
   const cache = readJson<JeepCache>('jeep-state.json');
   if (cache && now - cache.attemptedAt < REFRESH_INTERVAL_MS) return Promise.resolve();
   const write = (status: JeepStatus | null) =>
-    atomicWriteFileSync(join(keysDir(), 'jeep-state.json'), JSON.stringify({ status, attemptedAt: now } satisfies JeepCache));
+    atomicWriteFileSync(join(keysDir(), 'jeep-state.json'), JSON.stringify({ status, attemptedAt: now } satisfies JeepCache), 0o600);
   inFlight = (async () => {
     try {
       write(cache?.status ?? null);
