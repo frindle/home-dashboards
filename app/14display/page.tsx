@@ -18,6 +18,7 @@
 
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { DashboardErrorBoundary } from '@/components/DashboardErrorBoundary';
+import { JeepChip } from '@/components/JeepChip';
 import { circuitStatus } from '@/lib/circuitStatus';
 import { shouldShowFeedError } from '@/lib/feedFreshness';
 import dynamic from 'next/dynamic';
@@ -842,6 +843,7 @@ function DashboardInner() {
             <StatChip label="DRAWING" value={totalKw} unit="kW" />
             <StatChip label="CHARGERS" value={String(inUseCount)} unit="/ 2 in use" />
             <StatChip label="VEHICLES" value={String(vehiclesHome)} unit="home" />
+            <JeepChip jeep={data?.jeep} />
           </div>
         </div>
       </div>

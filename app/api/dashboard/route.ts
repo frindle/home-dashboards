@@ -32,6 +32,7 @@ async function readTelemetryDegraded(): Promise<boolean> {
 }
 import { applyParallaxToRivianState, getRivianVehicleState, hasRivianTokens, RivianVehicleState, rivianApiDegraded, readRivianParallaxState, rivianPushFresh } from '@/lib/rivian';
 import { readFlags } from '@/lib/sessionFlags';
+import { jeepForDashboard, type JeepDashboard } from '@/lib/jeep';
 import { notifyFlagChanges } from '@/lib/notifications';
 import { logApiCall } from '@/lib/apiLog';
 import { appendChargeHistory, type ChargeHistoryRow } from '@/lib/chargeHistory';
@@ -218,6 +219,9 @@ export interface DashboardData {
   teslaConnected: boolean;
   rivianConnected: boolean;
   flags: DashboardFlags;
+  // Gas Jeep, read-only (lib/jeep.ts). Absent when none is configured. Kept out
+  // of `vehicles`, which drives the Tesla/Rivian charging logic.
+  jeep?: JeepDashboard | null;
   // null when garageDoor isn't configured in admin (Ratgdo not installed
   // yet) -- callers should hide the garage UI entirely in that case, not
   // render an "unknown" state. See lib/ratgdo.ts.
@@ -1229,12 +1233,18 @@ async function handleGet(req: Request) {
     teslaConnected,
     rivianConnected,
     flags,
+    jeep: jeepForDashboard(),
     garageDoorState,
   };
 
   // SoC / limit / odometer history for both cars (throttled, never throws,
   // no coordinates). Not awaited so a slow Influx can't delay the poll.
-  void recordVehicleState(vehicles);
+  void recordVehicleState([
+    ...vehicles,
+    ...(assembled.jeep?.status && !assembled.jeep.status.noData
+      ? [{ id: 'jeep', state: { fuelPct: assembled.jeep.status.fuelPct ?? undefined, rangeMi: assembled.jeep.status.rangeMi ?? undefined, odometer: assembled.jeep.status.odometerMi ?? undefined } }]
+      : []),
+  ]);
   void runTeslaSolarControl(teslaState, teslaAtHome);   // off unless solarCharging.enabled, never throws
   void runRivianChargeControl();   // throttled to every 15 min, never throws
   void runForecastCalendarSync();   // Nextcloud forecast calendar, every 5 min, off unless configured, never throws

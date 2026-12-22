@@ -4,8 +4,9 @@
 // power_kw_parallax: its json_v2 parse fails on state_chargeLimit and
 // power_kw_parallax has a bool/float type conflict).
 //
-// Point: ev_vehicle_state,vehicle=rivian|tesla soc=..,charge_limit=..,odometer=..,
+// Point: ev_vehicle_state,vehicle=rivian|tesla|jeep soc=..,charge_limit=..,odometer=..,
 //        range_mi=..,capacity_kwh=..,plugged_in=0|1,charging=0|1,online=0|1,at_home=0|1 <ms>
+// The gas Jeep writes only fuel_pct, range_mi and odometer.
 // Every field is a float (booleans as 0/1) so a field's type can never
 // conflict. No coordinates are written.
 //
@@ -22,6 +23,7 @@ export interface VehicleStateInput {
   atHome?: boolean | null;
   state: {
     chargePercent?: number;
+    fuelPct?: number;
     chargeLimit?: number;
     odometer?: number;
     rangeMi?: number;
@@ -35,7 +37,7 @@ export interface VehicleStateInput {
 type FetchLike = Parameters<typeof writeLines>[2];
 
 const POSITIVE: [string, keyof NonNullable<VehicleStateInput['state']>][] = [
-  ['soc', 'chargePercent'], ['charge_limit', 'chargeLimit'], ['odometer', 'odometer'],
+  ['soc', 'chargePercent'], ['charge_limit', 'chargeLimit'], ['odometer', 'odometer'], ['fuel_pct', 'fuelPct'],
 ];
 const FLAGS: [string, keyof NonNullable<VehicleStateInput['state']>][] = [
   ['plugged_in', 'isPluggedIn'], ['charging', 'isCharging'], ['online', 'online'],
@@ -44,7 +46,7 @@ const FLAGS: [string, keyof NonNullable<VehicleStateInput['state']>][] = [
 // null when the car is unknown or nothing usable is in its state. 0 is
 // treated as "not reported" for soc, charge_limit and odometer.
 export function vehicleStateLine(v: VehicleStateInput, ms: number): string | null {
-  if (!v || (v.id !== 'rivian' && v.id !== 'tesla') || !v.state) return null;
+  if (!v || (v.id !== 'rivian' && v.id !== 'tesla' && v.id !== 'jeep') || !v.state) return null;
   const s = v.state;
   const fields: string[] = [];
   for (const [name, key] of POSITIVE) {

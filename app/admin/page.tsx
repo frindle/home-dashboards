@@ -107,6 +107,12 @@ export default function AdminPage() {
   const [rivianResolveMsg, setRivianResolveMsg] = useState('');
   const [rivianHasSavedPassword, setRivianHasSavedPassword] = useState(false);
   const [rivianPendingSave, setRivianPendingSave] = useState(false);
+  // Jeep (read-only, lib/jeep.ts): one login, no OTP
+  const [jeepConnected, setJeepConnected] = useState(false);
+  const [jeepEmail, setJeepEmail] = useState('');
+  const [jeepPassword, setJeepPassword] = useState('');
+  const [jeepLoading, setJeepLoading] = useState(false);
+  const [jeepError, setJeepError] = useState('');
   const [hasStoredNvrPassword, setHasStoredNvrPassword] = useState(false);
   const [hasStoredSolarPassword, setHasStoredSolarPassword] = useState(false);
 
@@ -128,10 +134,12 @@ export default function AdminPage() {
   useEffect(() => {
     fetch('/api/config')
       .then(r => r.json())
-      .then((d: { config: AppConfig; teslaConnected: boolean; rivianConnected: boolean; hasStoredRivianPassword: boolean; hasStoredNvrPassword: boolean; hasStoredSolarPassword: boolean }) => {
+      .then((d: { config: AppConfig; teslaConnected: boolean; rivianConnected: boolean; jeepConnected: boolean; hasStoredRivianPassword: boolean; hasStoredNvrPassword: boolean; hasStoredSolarPassword: boolean }) => {
         setConfig(d.config);
         setTeslaConnected(d.teslaConnected);
         setRivianConnected(d.rivianConnected);
+        setJeepConnected(d.jeepConnected);
+        setJeepEmail(d.config.vehicles.jeep?.email ?? '');
         setRivianEmail(d.config.vehicles.rivian.email);
         setRivianHasSavedPassword(d.hasStoredRivianPassword);
         setHasStoredNvrPassword(d.hasStoredNvrPassword);
@@ -279,6 +287,25 @@ export default function AdminPage() {
     });
     setRivianPassword('');
     update('vehicles', { rivian: { ...config!.vehicles.rivian, email } });
+  }
+
+  async function connectJeep() {
+    setJeepLoading(true);
+    setJeepError('');
+    try {
+      const res = await fetch('/api/jeep/auth', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: jeepEmail, password: jeepPassword }),
+      });
+      const data = await res.json() as { error?: string };
+      if (!res.ok) { setJeepError(data.error ?? 'Login failed'); return; }
+      setJeepConnected(true);
+      setJeepPassword('');
+    } catch (e) {
+      setJeepError(String(e));
+    } finally {
+      setJeepLoading(false);
+    }
   }
 
   async function submitOtp() {
@@ -813,6 +840,66 @@ export default function AdminPage() {
           )}
           <div className="form-hint">
             Uses the Rivian app API (unofficial). Tokens are stored locally in the keys/ volume — passwords are not saved.
+          </div>
+        </div>
+      </div>
+
+      {/* ── Jeep (gas, read-only) ── */}
+      <div className="admin-section">
+        <div className="admin-section-header">
+          <div className="admin-section-title">
+            <div className={`status-dot ${jeepConnected ? 'connected' : 'disconnected'}`} />
+            Jeep
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            {jeepConnected && <span style={{ fontSize: 12, color: '#34e07a' }}>✓ Connected</span>}
+            <SectionSaveButton onClick={save} disabled={saving} />
+          </div>
+        </div>
+        <div className="admin-section-body">
+          <div className="form-row">
+            <label className="form-label">Display Name</label>
+            <input
+              className="form-input"
+              value={config.vehicles.jeep?.name ?? ''}
+              onChange={e => update('vehicles', { jeep: { email: jeepEmail, password: '', ...config.vehicles.jeep, name: e.target.value } })}
+              placeholder="Jeep"
+            />
+          </div>
+          <div className="form-row-2">
+            <div className="form-row">
+              <label className="form-label">Jeep Email</label>
+              <input
+                className="form-input"
+                type="email"
+                value={jeepEmail}
+                onChange={e => setJeepEmail(e.target.value)}
+                placeholder="you@example.com"
+                disabled={jeepLoading}
+              />
+            </div>
+            <div className="form-row">
+              <label className="form-label">Jeep Password</label>
+              <input
+                className="form-input"
+                type="password"
+                value={jeepPassword}
+                onChange={e => setJeepPassword(e.target.value)}
+                placeholder="••••••••"
+                disabled={jeepLoading}
+                onKeyDown={e => e.key === 'Enter' && jeepEmail && jeepPassword && connectJeep()}
+              />
+            </div>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <button className="btn-primary" onClick={connectJeep} disabled={jeepLoading || !jeepEmail || !jeepPassword}>
+              <span className="icon" style={{ fontSize: 16 }}>{jeepLoading ? 'sync' : 'login'}</span>
+              {jeepLoading ? 'Connecting…' : jeepConnected ? 'Re-connect Jeep' : 'Connect Jeep'}
+            </button>
+            {jeepError && <span style={{ fontSize: 12, color: '#e05555' }}>{jeepError}</span>}
+          </div>
+          <div className="form-hint">
+            Uses the Uconnect cloud API (unofficial), read-only: fuel, range and odometer from the car&apos;s last report, which can be hours old. If login is rejected the dashboard stops calling Jeep until you reconnect here.
           </div>
         </div>
       </div>
