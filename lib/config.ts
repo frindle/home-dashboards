@@ -312,5 +312,5 @@ export function readTokens(): TeslaTokens | null {
 export function writeTokens(tokens: TeslaTokens): void {
   const dir = process.env.KEYS_DIR ?? join(process.cwd(), 'keys');
   const path = join(dir, 'tokens.json');
-  atomicWriteFileSync(path, JSON.stringify({ ...tokens, issued_at: Math.floor(Date.now() / 1000) }, null, 2));
+  atomicWriteFileSync(path, JSON.stringify({ ...tokens, issued_at: Math.floor(Date.now() / 1000) }, null, 2), 0o600);
 }
