@@ -839,7 +839,7 @@ export default function AdminPage() {
             </>
           )}
           <div className="form-hint">
-            Uses the Rivian app API (unofficial). Tokens are stored locally in the keys/ volume — passwords are not saved.
+            Uses the Rivian app API (unofficial). Tokens are stored locally in the keys/ volume. The password is saved in config.json (readable only by the app user) so the app can log in again.
           </div>
         </div>
       </div>

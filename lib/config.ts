@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync, existsSync, renameSync } from 'fs';
+import { readFileSync, writeFileSync, existsSync, renameSync, chmodSync } from 'fs';
 import { join } from 'path';
 
 // Plain writeFileSync isn't atomic — a concurrent read (e.g. readTokens()
@@ -6,9 +6,11 @@ import { join } from 'path';
 // and throw/return null. Write to a temp file on the same volume, then
 // rename — POSIX guarantees rename() is atomic, so readers always see either
 // the old or the new complete file, never a partial one.
-export function atomicWriteFileSync(path: string, data: string): void {
+export function atomicWriteFileSync(path: string, data: string, mode?: number): void {
   const tmp = `${path}.tmp-${process.pid}-${Date.now()}`;
-  writeFileSync(tmp, data);
+  writeFileSync(tmp, data, mode === undefined ? undefined : { mode });
+  // The tmp file's mode is masked by umask, so set it explicitly before the rename.
+  if (mode !== undefined) chmodSync(tmp, mode);
   renameSync(tmp, path);
 }
 
@@ -269,7 +271,8 @@ export function writeConfig(cfg: AppConfig): void {
   if (!isValidConfigShape(cfg)) {
     throw new Error('writeConfig: rejected — malformed config shape (missing required top-level keys)');
   }
-  atomicWriteFileSync(configPath(), JSON.stringify(cfg, null, 2));
+  // config.json holds vehicle/NVR/solar passwords: owner-only.
+  atomicWriteFileSync(configPath(), JSON.stringify(cfg, null, 2), 0o600);
 }
 
 function deepMerge(target: unknown, source: unknown): unknown {
