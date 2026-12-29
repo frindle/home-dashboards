@@ -6,8 +6,8 @@
 import { existsSync } from 'fs';
 import { readFile, writeFile } from 'fs/promises';
 import { join } from 'path';
-import { readConfig } from '@/lib/config';
-import { logError } from '@/lib/logger';
+import { readConfig } from './config.ts';
+import { logError } from './logger.ts';
 
 // ─────────────────────────────────────────────────────────────
 // Gasoline price — EIA API v2
@@ -32,6 +32,9 @@ export const GAS_PRICE_LABEL = 'EIA weekly · PADD 5 ex-CA regular';
 // the refresh fails rather than blanking the tile.
 const GAS_PRICE_CACHE_FILE = 'gas-price.json';
 const GAS_PRICE_TTL_MS = 24 * 60 * 60 * 1000;
+// The displays poll every 30 s, so without a pause a refusal is asked again 2,880 times a day.
+const GAS_PRICE_RETRY_MS = 60 * 60 * 1000;
+let retryAt = 0;
 
 interface GasPriceCache { usdPerGallon: number; period: string; fetchedAt: number; }
 
@@ -51,7 +54,7 @@ export async function fetchGasPriceUsdPerGallon(): Promise<{ usdPerGallon: numbe
   }
 
   const apiKey = readConfig().eia.apiKey;
-  if (!apiKey) return cache ? { usdPerGallon: cache.usdPerGallon, period: cache.period } : null;
+  if (!apiKey || Date.now() < retryAt) return cache ? { usdPerGallon: cache.usdPerGallon, period: cache.period } : null;
 
   try {
     const url = new URL(EIA_GND_URL);
@@ -76,6 +79,7 @@ export async function fetchGasPriceUsdPerGallon(): Promise<{ usdPerGallon: numbe
     await writeFile(path, JSON.stringify(fresh)).catch(() => null);
     return { usdPerGallon, period: row.period };
   } catch (e) {
+    retryAt = Date.now() + GAS_PRICE_RETRY_MS;
     console.error('[gas-price] EIA fetch failed:', e);
     void logError('gas-price', e);
     // Stale beats blank.
