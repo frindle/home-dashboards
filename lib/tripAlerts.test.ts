@@ -1,7 +1,7 @@
 // Run: TZ=America/Los_Angeles node --experimental-strip-types --test lib/tripAlerts.test.ts
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { tripAlerts, type TripAlertCtx, type TripSummary } from './tripAlerts.ts';
+import { chargeOnTrack, tripAlerts, type TripAlertCtx, type TripSummary } from './tripAlerts.ts';
 import { tripPlanLine } from './tripInflux.ts';
 
 const TODAY = Math.round(Date.UTC(2026, 10, 17) / 86_400_000);
@@ -102,4 +102,13 @@ test('no pushes for days beyond the day after the one tonight serves; they go ou
   assert.ok(tripAlerts(later).some((x) => x.key === `trip-planned:${TODAY + 7}`));
   // an overlap far out that settles sends no "fixed" push either
   assert.equal(tripAlerts(ctx([], { openBefore: [TODAY + 7] })).length, 0);
+});
+
+test('charge hours over: a dip into the reserve is on track, a trip that would come home under 10% is not', () => {
+  const none = { feasible: false, windows: 0 };
+  assert.equal(chargeOnTrack(none, 42.7, 18), true);   // 2026-12-28, target 43%
+  assert.equal(chargeOnTrack(none, 28, 18), true);
+  assert.equal(chargeOnTrack(none, 27.9, 18), false);
+  assert.equal(chargeOnTrack({ feasible: false, windows: 1 }, 42.7, 18), false);   // hours ahead: the plan's answer stands
+  assert.equal(chargeOnTrack({ feasible: true, windows: 0 }, 5, 18), true);
 });

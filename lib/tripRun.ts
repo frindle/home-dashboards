@@ -19,7 +19,7 @@ import type { LatLon } from '@/lib/ics';
 import { eventsWithin, getPersonalEvents, personalCalendarOn, TRIP_DAYS_AHEAD, type PersonalEvent } from '@/lib/personalCalendar';
 import { EV_WINDOW } from '@/lib/rivianSchedule';
 import { dailyNeedKwhOf, fetchForecast, RIVIAN_MAX_AMPS, RIVIAN_MIN_AMPS, type RivianPlanRun } from '@/lib/rivianNightPlan';
-import { tripAlerts, type TripSummary } from '@/lib/tripAlerts';
+import { chargeOnTrack, tripAlerts, type TripSummary } from '@/lib/tripAlerts';
 import { tripPlanLine } from '@/lib/tripInflux';
 import { adjustForTrip, ALL_DAY_START_HOUR, awayDays, manualAdjust, pctForMiles, planTripDay, type Adjusted, type RouteFn, type TripDay, type TripEvent } from '@/lib/tripPlan';
 import { mutateTripChoices, readGeoOverrides, readTripChoices, type ManualNeed } from '@/lib/tripStore';
@@ -176,7 +176,7 @@ export async function computeTrips(run: RivianPlanRun, nowMs: number, opts: { re
           override: ov, nowMs, socPct: state?.chargePercent, limitPct: state?.chargeLimit, packKwh,
           dailyKwh: dailyNeedKwhOf(run) ?? 0, dayKwh, window: EV_WINDOW, minAmps: RIVIAN_MIN_AMPS, maxAmps: RIVIAN_MAX_AMPS,
         });
-        reachable = op ? op.feasible : null;
+        reachable = op ? chargeOnTrack(op, state?.chargePercent ?? 0, d.adj.needPct) : null;
         if (!override) override = ov;
       }
     }
