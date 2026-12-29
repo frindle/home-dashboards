@@ -82,13 +82,13 @@ export function bodyLines(d: ForecastDayIn, note: string | null): string[] {
 // What a rewrite is compared on: the summary and the description without its updated time.
 export const signature = (d: ForecastDayIn, note: string | null): string => `${summaryFor(d)}|${bodyLines(d, note).join('|')}`;
 
-const esc = (s: string) => s.replace(/\\/g, '\\\\').replace(/[;,]/g, (c) => `\\${c}`).replace(/\r?\n/g, '\\n');
-const compact = (date: string) => date.replace(/-/g, '');
+export const esc = (s: string) => s.replace(/\\/g, '\\\\').replace(/[;,]/g, (c) => `\\${c}`).replace(/\r?\n/g, '\\n');
+export const compact = (date: string) => date.replace(/-/g, '');
 export function nextDate(date: string): string {
   const [y, m, d] = date.split('-').map(Number);
   return new Date(Date.UTC(y, m - 1, d + 1)).toISOString().slice(0, 10);
 }
-const stamp = (ms: number) => new Date(ms).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
+export const stamp = (ms: number) => new Date(ms).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
 
 export function buildIcs(d: ForecastDayIn, nowMs: number, note: string | null = null): string {
   const updated = new Date(nowMs).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
