@@ -7,6 +7,14 @@ import type { Alert } from './planAlerts.ts';
 const T = 'Rivian trip plan';
 // How many days past the day tonight's charge serves still get a push.
 export const PUSH_DAYS_PAST_SERVE = 1;
+// Battery left after the trip that makes a shortfall worth a push once no charge hours are left.
+const LATE_ARRIVAL_PCT = 10;
+
+// Whether the trip's charge is on track. With charge hours ahead that is the plan's own answer. With
+// none left nothing can be planned, so using up some of the 25% reserve is fine: 42.7% against a
+// 43% target sent a push 15 minutes before leaving (2026-12-28). Only a trip that would come home under 10% counts.
+export const chargeOnTrack = (op: { feasible: boolean; windows: number }, socPct: number, needPct: number): boolean =>
+  op.feasible || (op.windows === 0 && socPct - needPct >= LATE_ARRIVAL_PCT);
 
 export interface TripSummary {
   day: number;
@@ -23,7 +31,7 @@ export interface TripSummary {
   tooFar: boolean;             // more than a full charge covers safely: left out of the plan
   overlaps: number;            // events overlapping the shift, still open
   limitPct: number | null;     // the car's charge limit
-  reachable: boolean | null;   // overridePlan feasible, when it could be worked out
+  reachable: boolean | null;   // chargeOnTrack, when it could be worked out
 }
 
 export interface TripAlertCtx {
