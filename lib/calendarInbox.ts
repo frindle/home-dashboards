@@ -122,24 +122,27 @@ Rules:
 export const promptText = (mail: Email, now: number): string => {
   const today = new Date(now).toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
   const body = Buffer.from(mailText(mail)).subarray(0, 10_000).toString('utf8');   // the queue takes a 6,144-token window
-  return `Today is ${today}.\nEmail subject: ${mail.subject ?? ''}\n\n${body}`;
+  // Local models miscount "this Saturday", worst across New Year, so they get the dates to look up.
+  const next = Array.from({ length: 14 }, (_, i) => new Date(now + i * DAY).toLocaleDateString('en-CA', { weekday: 'short', year: 'numeric', month: '2-digit', day: '2-digit' }));
+  return `Today is ${today}.\nThe next two weeks: ${next.join('; ')}.\nEmail subject: ${mail.subject ?? ''}\n\n${body}`;
 };
 
 const words = (s: string) => ` ${s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `;
+const WEEKDAY = / (sun|mon|tue|wed|thu|fri|sat)(?:s|r|rs|nes|ur)?(?:day)?(?= )/g;
 const WHEN = /^(\d{4})-(\d\d)-(\d\d)(?:T(\d\d):(\d\d)(?::\d\d)?)?$/;
 
 /** The model's answer as events. Anything malformed, out of range or not backed by the mail's own words is only counted. */
 export function fromAnswer(answer: unknown, source: string, id: string, now: number): { events: CalEvent[]; skipped: number } {
   const list = (answer as { events?: unknown } | null)?.events;
   if (!Array.isArray(list)) throw new Error('answer has no events list');
-  const at = (v: unknown, tz?: string): { ms: number; day: string | null } | null => {
+  const at = (v: unknown, tz?: string): { ms: number; day: string | null; dow: number } | null => {
     const m = typeof v === 'string' ? WHEN.exec(v.trim()) : null;
     if (!m) return null;
     const [y, mo, d, h, mi] = m.slice(1).map((x) => Number(x ?? 0));
     const real = new Date(Date.UTC(y, mo - 1, d));
     if (real.getUTCMonth() !== mo - 1 || real.getUTCDate() !== d || h > 23 || mi > 59) return null;
     // zonedMs reads an unknown zone as local time, which would put the event at a wrong hour.
-    try { new Intl.DateTimeFormat('en-US', { timeZone: tz }); return { ms: zonedMs(y, mo - 1, d, h, mi, 0, tz), day: m[4] ? null : `${m[1]}-${m[2]}-${m[3]}` }; } catch { return null; }
+    try { new Intl.DateTimeFormat('en-US', { timeZone: tz }); return { ms: zonedMs(y, mo - 1, d, h, mi, 0, tz), day: m[4] ? null : `${m[1]}-${m[2]}-${m[3]}`, dow: real.getUTCDay() }; } catch { return null; }
   };
   const out: CalEvent[] = [];
   for (const [i, e] of (list as Record<string, unknown>[]).slice(0, 10).entries()) {
@@ -148,6 +151,8 @@ export function fromAnswer(answer: unknown, source: string, id: string, now: num
     const s = at(e?.start, tz), t = at(e?.end, tz);
     const quote = words(str('quote'));
     if (!s || !str('title') || !inWindow(s.ms, now) || !quote.trim() || !words(source).includes(quote)) continue;
+    const named = [...quote.matchAll(WEEKDAY)].map((m) => ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'].indexOf(m[1]));
+    if (named.length && !named.includes(s.dow)) continue;   // a wrong day in the calendar is worse than none
     const good = t && t.ms >= s.ms && t.ms - s.ms <= 31 * DAY ? t : null;
     out.push({
       key: hash(`${id}|${i}`), title: str('title'), location: str('location'), note: str('quote'),
