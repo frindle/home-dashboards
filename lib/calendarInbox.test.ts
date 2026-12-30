@@ -1,8 +1,9 @@
 // Run: TZ=America/Los_Angeles node --experimental-strip-types --test lib/calendarInbox.test.ts
+import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import PostalMime from 'postal-mime';
-import { calendarInboxTick, fromAnswer, mailText, newState, trustedSender, type State } from './calendarInbox.ts';
+import { calendarInboxTick, fromAnswer, handlePing, mailText, newState, onPing, trustedSender, type State } from './calendarInbox.ts';
 
 const NOW = new Date(2026, 11, 29, 9, 0).getTime();
 const ME = 'me@example.com';
@@ -130,4 +131,18 @@ test('answers not backed by the email, malformed or out of range are left out', 
 test('an HTML-only email is read as words', async () => {
   const raw = mime('<html><head><style>p{color:red}</style></head><body><p>Table for 2&nbsp;at <b>7:30&#32;PM</b></p><script>var a="<p>no</p>"</script><div>Jan 9</div></body></html>', { type: 'text/html; charset=utf-8' });
   assert.equal(mailText(await parse(raw)), 'Table for 2 at 7:30 PM\nJan 9');
+});
+
+test('a ping lists again at once, and only with the hash of the pull token', () => {
+  const s = { ...newState(), rev: '1', listedAt: NOW };
+  const post = (bearer: string) => new Request('http://x/ping', { method: 'POST', headers: { authorization: `Bearer ${bearer}` } });
+  const good = createHash('sha256').update('t').digest('hex');
+  let runs = 0;
+  assert.equal(handlePing(post(good), 't').status, 404);   // the job has not started
+  onPing(s, () => { runs++; });
+  assert.equal(handlePing(post(good), '').status, 404);    // not set up
+  for (const bad of ['', 't', `${good}0`]) assert.equal(handlePing(post(bad), 't').status, 401);
+  assert.deepEqual([runs, s.listedAt], [0, NOW]);
+  assert.equal(handlePing(post(good), 't').status, 204);
+  assert.deepEqual([runs, s.listedAt], [1, 0]);
 });

@@ -1,12 +1,13 @@
 // Forwarded emails -> calendar events. The owner forwards a mail to a calendar address; a Cloudflare Email
-// Worker (the same code as resell-tracker's workers/order-inbox) stores it, and this job pulls it once a
-// minute. An invite file is read directly; anything else goes to a model at home through the queue's
+// Worker (the same code as resell-tracker's workers/order-inbox) stores it and pings us, and this job pulls it,
+// then and once a minute in case a ping is lost. An invite file is read directly; anything else goes to a model at home through the queue's
 // prompt-jobs API. Off unless every setting in config() is there. Tests: calendarInbox.test.ts
 import { createHash } from 'node:crypto';
 import PostalMime, { type Email } from 'postal-mime';
 import { foldLine } from './caldavWriteback.ts';
 import { compact, esc, nextDate, stamp } from './forecastCalEvents.ts';
 import { parseIcsEvents, unescapeText, zonedMs } from './ics.ts';
+import { tokenMatches } from './panelPresence.ts';
 
 const HOUR = 3_600_000, DAY = 24 * HOUR;
 const MX = 'mx.cloudflare.net';
@@ -279,4 +280,21 @@ export async function calendarInboxTick(d: Deps, s: State): Promise<void> {
   } catch (e) {
     d.log(`inbox not read: ${e instanceof Error ? e.message.slice(0, 80) : 'error'}`);
   } finally { s.busy = false; }
+}
+
+// "You have mail" from the mail worker, so nobody waits for the next minute. It proves itself with the SHA-256
+// of the pull token, which both sides already hold; knowing that only lets you say "look now".
+// On globalThis because Next bundles instrumentation and the route separately.
+const g = globalThis as unknown as Record<string, (() => void) | undefined>;
+const PING = '__calendarInboxPing';
+export const onPing = (s: State, run: () => void): void => {
+  // A full list: the change marker is cached at Cloudflare for up to a minute and would say "nothing new".
+  g[PING] = () => { s.listedAt = 0; run(); };
+};
+export function handlePing(req: Request, token = ''): Response {
+  if (!token.trim() || !g[PING]) return new Response(null, { status: 404 });
+  const given = /^Bearer (\S+)$/.exec(req.headers.get('authorization') ?? '')?.[1] ?? '';
+  if (!tokenMatches(given, createHash('sha256').update(token.trim()).digest('hex'))) return new Response(null, { status: 401 });
+  g[PING]();
+  return new Response(null, { status: 204 });
 }
