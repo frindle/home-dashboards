@@ -48,7 +48,7 @@ function world(raw: string, o: { job?: { status: string; result?: unknown }; put
     return new Response(null, { status: w.put });
   };
   const tick = () => calendarInboxTick({ env: ENV, fetch: f as typeof fetch, now: () => w.now, push: async (t, m) => { w.pushes.push(`${t}|${m}`); }, log: () => {} }, s);
-  return { w, tick };
+  return { w, s, tick };
 }
 
 test('a forwarded email becomes one event, and the notice carries no title', async () => {
@@ -133,8 +133,10 @@ test('an HTML-only email is read as words', async () => {
   assert.equal(mailText(await parse(raw)), 'Table for 2 at 7:30 PM\nJan 9');
 });
 
-test('a ping lists again at once, and only with the hash of the pull token', () => {
-  const s = { ...newState(), rev: '1', listedAt: NOW };
+test('a ping lists again at once, and only with the hash of the pull token', async () => {
+  const { w, s, tick } = world(mime(TEXT), { queue: 503 });
+  await tick(); await tick();
+  assert.equal(w.lists, 1);
   const post = (bearer: string) => new Request('http://x/ping', { method: 'POST', headers: { authorization: `Bearer ${bearer}` } });
   const good = createHash('sha256').update('t').digest('hex');
   let runs = 0;
@@ -142,7 +144,12 @@ test('a ping lists again at once, and only with the hash of the pull token', () 
   onPing(s, () => { runs++; });
   assert.equal(handlePing(post(good), '').status, 404);    // not set up
   for (const bad of ['', 't', `${good}0`]) assert.equal(handlePing(post(bad), 't').status, 401);
-  assert.deepEqual([runs, s.listedAt], [0, NOW]);
+  assert.deepEqual([runs, s.rev !== ''], [0, true]);
   assert.equal(handlePing(post(good), 't').status, 204);
-  assert.deepEqual([runs, s.listedAt], [1, 0]);
+  assert.equal(runs, 1);
+  await tick(); await tick();
+  assert.equal(w.lists, 3);                         // in full while the list can still be the old one
+  w.now = s.relistUntil;
+  await tick(); await tick();
+  assert.equal(w.lists, 4);                         // then the marker is trusted again
 });
