@@ -33,10 +33,12 @@ export async function register() {
     setInterval(syncEcobee, ECOBEE_MS);
   }, 7000);
   // Forwarded emails -> calendar events. Does nothing until its settings are there.
-  const { calendarInboxTick, newState } = await import('./lib/calendarInbox');
+  const { calendarInboxTick, newState, onPing } = await import('./lib/calendarInbox');
   const { sendPush } = await import('./lib/pushover');
   const calendarState = newState();
-  setInterval(() => {
+  const readInbox = () => {
     calendarInboxTick({ env: process.env, fetch, now: Date.now, push: sendPush, log: (l) => console.log(`[calendar-inbox] ${l}`) }, calendarState).catch(() => {});
-  }, 60_000);
+  };
+  setInterval(readInbox, 60_000);
+  onPing(calendarState, readInbox);
 }

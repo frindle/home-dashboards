@@ -1,8 +1,9 @@
 // Run: TZ=America/Los_Angeles node --experimental-strip-types --test lib/calendarInbox.test.ts
+import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import PostalMime from 'postal-mime';
-import { calendarInboxTick, fromAnswer, mailText, newState, trustedSender, type State } from './calendarInbox.ts';
+import { calendarInboxTick, fromAnswer, handlePing, mailText, newState, onPing, trustedSender, type State } from './calendarInbox.ts';
 
 const NOW = new Date(2026, 11, 29, 9, 0).getTime();
 const ME = 'me@example.com';
@@ -47,7 +48,7 @@ function world(raw: string, o: { job?: { status: string; result?: unknown }; put
     return new Response(null, { status: w.put });
   };
   const tick = () => calendarInboxTick({ env: ENV, fetch: f as typeof fetch, now: () => w.now, push: async (t, m) => { w.pushes.push(`${t}|${m}`); }, log: () => {} }, s);
-  return { w, tick };
+  return { w, s, tick };
 }
 
 test('a forwarded email becomes one event, and the notice carries no title', async () => {
@@ -130,4 +131,25 @@ test('answers not backed by the email, malformed or out of range are left out', 
 test('an HTML-only email is read as words', async () => {
   const raw = mime('<html><head><style>p{color:red}</style></head><body><p>Table for 2&nbsp;at <b>7:30&#32;PM</b></p><script>var a="<p>no</p>"</script><div>Jan 9</div></body></html>', { type: 'text/html; charset=utf-8' });
   assert.equal(mailText(await parse(raw)), 'Table for 2 at 7:30 PM\nJan 9');
+});
+
+test('a ping lists again at once, and only with the hash of the pull token', async () => {
+  const { w, s, tick } = world(mime(TEXT), { queue: 503 });
+  await tick(); await tick();
+  assert.equal(w.lists, 1);
+  const post = (bearer: string) => new Request('http://x/ping', { method: 'POST', headers: { authorization: `Bearer ${bearer}` } });
+  const good = createHash('sha256').update('t').digest('hex');
+  let runs = 0;
+  assert.equal(handlePing(post(good), 't').status, 404);   // the job has not started
+  onPing(s, () => { runs++; });
+  assert.equal(handlePing(post(good), '').status, 404);    // not set up
+  for (const bad of ['', 't', `${good}0`]) assert.equal(handlePing(post(bad), 't').status, 401);
+  assert.deepEqual([runs, s.rev !== ''], [0, true]);
+  assert.equal(handlePing(post(good), 't').status, 204);
+  assert.equal(runs, 1);
+  await tick(); await tick();
+  assert.equal(w.lists, 3);                         // in full while the list can still be the old one
+  w.now = s.relistUntil;
+  await tick(); await tick();
+  assert.equal(w.lists, 4);                         // then the marker is trusted again
 });
