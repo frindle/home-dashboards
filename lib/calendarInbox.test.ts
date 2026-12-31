@@ -125,6 +125,9 @@ test('answers not backed by the email, malformed or out of range are left out', 
   assert.deepEqual([one({ start: '2027-01-05', end: '2027-01-07' }).events[0]].map((e) => [e.start, e.end]), [['2027-01-05', '2027-01-08']]);
   assert.equal(one({ tz: 'America/New_York' }).events[0].start, Date.UTC(2027, 0, 5, 20, 0));
   assert.equal(one({ quote: 'Tuesday, January 5', start: '2027-01-06T15:00', end: null }).events.length, 0);   // the 6th is a Wednesday
+  const bold = (quote: string) => fromAnswer({ events: [{ ...ANSWER.events[0], quote }] }, '>> See you >> Tuesday, January 5>> th>>  @ 3 PM.', 'id', NOW).events.length;
+  assert.equal(bold('Tuesday, January 5th @ 3 PM'), 1);   // bold text in a quoted email splits the 5 from its "th"
+  assert.equal(bold('Tuesday, January 15th @ 3 PM'), 0);
   assert.throws(() => fromAnswer({}, TEXT, 'id', NOW));
 });
 
