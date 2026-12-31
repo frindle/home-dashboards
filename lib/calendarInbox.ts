@@ -128,7 +128,8 @@ export const promptText = (mail: Email, now: number): string => {
   return `Today is ${today}.\nThe next two weeks: ${next.join('; ')}.\nEmail subject: ${mail.subject ?? ''}\n\n${body}`;
 };
 
-const words = (s: string) => ` ${s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `;
+// A quoted email can split a bold "4th" into "4>> th>>", so the ending is joined to its number again.
+const words = (s: string) => ` ${s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `.replace(/(\d) (?=(?:st|nd|rd|th) )/g, '$1');
 const WEEKDAY = / (sun|mon|tue|wed|thu|fri|sat)(?:s|r|rs|nes|ur)?(?:day)?(?= )/g;
 const WHEN = /^(\d{4})-(\d\d)-(\d\d)(?:T(\d\d):(\d\d)(?::\d\d)?)?$/;
 
